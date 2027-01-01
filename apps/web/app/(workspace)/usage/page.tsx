@@ -255,7 +255,7 @@ function CostEstimateSection() {
 
 /* ── 내 토큰 쿼터 섹션 (per-user, GET /api/usage/quota) ───────
    LLMClient 가 실제 검사하는 llm/user-quota 버킷을 그대로 읽는다.
-   quota=null(비인증·KVStore 장애)이면 섹션 미표시. 한도가 없는 창(limit 0)은 "제한 없음"만 적는다. */
+   quota=null(비인증·KVStore 장애)이면 섹션 미표시. 한도가 없는 창(limit 0)은 쓴 양과 "제한 없음"을 적는다. */
 interface QuotaStatus {
   hourly: QuotaWindow & { resetAt: number };
   weekly: QuotaWindow & { resetAt: number };
@@ -349,7 +349,7 @@ function MyQuotaSection() {
           />
         )}
         {quota && quota.hourly.limit <= 0 && (
-          <UnlimitedQuotaLine label={t("quotaHourly")} locale={locale} unlimitedLabel={t("quotaUnlimited")} />
+          <UnlimitedQuotaLine label={t("quotaHourly")} used={quota.hourly.used} locale={locale} unlimitedLabel={t("quotaUnlimited")} />
         )}
         {quota && quota.weekly.limit > 0 && (
           <QuotaBar
@@ -360,7 +360,7 @@ function MyQuotaSection() {
           />
         )}
         {quota && quota.weekly.limit <= 0 && (
-          <UnlimitedQuotaLine label={t("quotaWeekly")} locale={locale} unlimitedLabel={t("quotaUnlimited")} />
+          <UnlimitedQuotaLine label={t("quotaWeekly")} used={quota.weekly.used} locale={locale} unlimitedLabel={t("quotaUnlimited")} />
         )}
         {exceeded && (
           <p className="rounded-md border border-danger/40 bg-danger-soft px-3 py-2 text-xs text-danger" role="alert">

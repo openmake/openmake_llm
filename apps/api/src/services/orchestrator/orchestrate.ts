@@ -336,6 +336,7 @@ export function recordUsage(userId: string | undefined, results: TaskResult[], t
     if (!userId) return;
     const now = Date.now();
     let localTokens = 0;
+    const local: Array<Pick<Parameters<typeof recordLlmCost>[0], 'model' | 'promptTokens' | 'completionTokens' | 'ctx'>> = [];
     // 예약(P04) 정산 — 서버 키: usage 를 준 작업만 실측으로 보정(없으면 예약분 유지 = unknown 을 무료로 정산하지 않는다)
     for (const r of results) {
         const res = reservations?.serverKeys.get(r.taskId);
@@ -373,11 +374,13 @@ export function recordUsage(userId: string | undefined, results: TaskResult[], t
             }
         } else {
             localTokens += inTok + outTok;
-            recordLlmCost({ userId, model: r.model, external: false, costOwner: 'user', promptTokens: inTok, completionTokens: outTok, ctx: { feature: `orchestrator:${r.capability}` } });
+            local.push({ model: r.model, promptTokens: inTok, completionTokens: outTok, ctx: { feature: `orchestrator:${r.capability}` } });
         }
     }
-    if (reservations?.user) void settleUserQuota(reservations.user, localTokens).catch(() => undefined);
-    else if (localTokens > 0) void recordUserUsage(userId, localTokens, now).catch(() => undefined);
+    // 원장은 버킷을 정산한 뒤에 적는다(settleUserQuota)
+    void (reservations?.user ? settleUserQuota(reservations.user, localTokens) : recordUserUsage(userId, localTokens, now)).then((onStored) => {
+        for (const row of local) void recordLlmCost({ userId, external: false, costOwner: 'user', onStored, occurredAt: new Date(reservations?.user?.at ?? now), ...row });
+    });
 }
 
 interface RunOrchestratorInput extends ConnectedSourcesInput {

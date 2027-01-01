@@ -148,8 +148,11 @@ function priceEntry(table: RateTable, entry: Pick<CostEntry, 'kind' | 'rateKey' 
     return { rate, source, cost: Math.round(rate * entry.quantity) };
 }
 
-/** table: 호출부가 이미 읽은 단가표 — 한 사용 이벤트의 여러 행이 같은 표로 값을 매기게 한다(없으면 캐시에서 읽는다). */
-export async function recordCostAsync(entry: CostEntry, now: number = Date.now(), table?: RateTable): Promise<void> {
+/**
+ * table: 호출부가 이미 읽은 단가표 — 한 사용 이벤트의 여러 행이 같은 표로 값을 매기게 한다(없으면 캐시에서 읽는다).
+ * onStored: 원장에 행이 들어가면 곧바로 부른다(월 비용 버킷을 기다리지 않는다).
+ */
+export async function recordCostAsync(entry: CostEntry, now: number = Date.now(), table?: RateTable, onStored?: (entry: CostEntry) => void): Promise<void> {
     if (!isRecordable(entry)) return;
     const userId = entry.userId && entry.userId !== 'guest' ? String(entry.userId) : null;
     const { rate, source, cost } = priceEntry(entry.directCostUsdMicros !== undefined ? new Map() : table ?? await loadRates(now), entry);
@@ -164,6 +167,7 @@ export async function recordCostAsync(entry: CostEntry, now: number = Date.now()
         idempotencyKey: entry.idempotencyKey ?? null, occurredAt: entry.occurredAt,
     };
     const inserted = await new CostLedgerRepository(getPool()).insert(row);
+    if (inserted !== false) onStored?.(entry);
     // 월 비용 버킷(136) — 사용자·조직 비용 예산 검사 재료. cost_owner 가 byok(사용자 본인 과금)여도 예산 관점에선 지출이다.
     // 멱등 키 충돌로 원장에 안 들어간 중복은 버킷에도 더하지 않는다(키 없는 행은 항상 들어가므로 종전과 같다).
     if (inserted !== false && userId && cost > 0) {
@@ -192,12 +196,16 @@ export function recordLlmCost(input: {
     /** provider 가 준 확정 비용(micros, 합계) — 출력 토큰 행에 실린다 */
     directCostUsdMicros?: number;
     ctx?: CostContext;
+    /** 이 사용이 속하는 시각(기본은 지금) — 예약한 호출은 예약한 시각이라 한도 버킷과 같은 기간에 든다 */
+    occurredAt?: Date;
     /** 같은 계측 이벤트를 재전달하는 호출자는 같은 ID를 넘긴다. */
     usageEventId?: string;
+    /** 입력·출력 토큰 행이 원장에 적힐 때마다 그 행의 토큰으로 부른다. 적지 못한 행은 부르지 않는다. */
+    onStored?: (tokens: number) => void;
 }): Promise<number> {
     const kind: CostKind = input.external ? 'llm.external' : 'llm.local';
     const eventId = input.usageEventId ?? randomUUID();
-    const occurredAt = new Date();
+    const occurredAt = input.occurredAt ?? new Date();
     const direct = usableDirectCost(input.directCostUsdMicros);
     const row = (unit: CostUnit, quantity: number, directCostUsdMicros?: number, meta?: Record<string, unknown>): CostEntry => ({
         userId: input.userId, kind, rateKey: input.model, costOwner: input.costOwner, ctx: input.ctx,
@@ -211,18 +219,19 @@ export function recordLlmCost(input: {
             ...(input.thinkingTokens ? [row('token_think', input.thinkingTokens)] : [])];
     // 토큰 0 의 확정 비용은 원장에 실을 행이 없다(수량 0 행 금지) — 사용량 표도 같은 0 을 적고 흔적은 로그로 남긴다
     if (direct !== undefined && direct > 0 && !(totalTokens > 0)) logger.warn(`토큰 없이 받은 확정 비용은 원장에 싣지 못함: ${input.model} ${direct} micros`);
-    return priceAndRecordRows(rows, occurredAt.getTime());
+    return priceAndRecordRows(rows, occurredAt.getTime(), input.onStored);
 }
 
 /** 한 이벤트의 행들을 같은 단가표로 값 매기고 적재(fire-and-forget)한 뒤 금액 합계를 돌려준다. 거절되지 않는다. */
-async function priceAndRecordRows(rows: CostEntry[], now: number): Promise<number> {
+async function priceAndRecordRows(rows: CostEntry[], now: number, onStored?: (tokens: number) => void): Promise<number> {
     try {
         const recordable = rows.filter(isRecordable);
         const table = recordable.some((r) => r.directCostUsdMicros === undefined) ? await loadRates(now) : new Map<string, number>();
         let total = 0;
         for (const r of recordable) {
             total += priceEntry(table, r).cost;
-            void recordCostAsync(r, now, table).catch((e) => logger.warn(`원장 적재 실패 (무시): ${r.kind}/${r.rateKey}`, e));
+            void recordCostAsync(r, now, table, ({ unit, quantity }) => { if (unit === 'token_in' || unit === 'token_out') onStored?.(quantity); })
+                .catch((e) => logger.warn(`원장 적재 실패 (무시): ${r.kind}/${r.rateKey}`, e));
         }
         return total;
     } catch (e) {

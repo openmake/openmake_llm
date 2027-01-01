@@ -35,6 +35,17 @@ export interface KeyValueStore {
     incrBy(key: string, amount: number): Promise<number>;
 
     /**
+     * 여러 키를 한 번에 증가하고 만료를 다시 건다 — 다른 쪽이 일부만 바뀐 값을 보지 않는다. 반환값은 증가 후 값(준 차례대로).
+     */
+    incrByMany(entries: ReadonlyArray<{ key: string; amount: number; ttlMs: number }>): Promise<number[]>;
+
+    /** 여러 숫자 키의 같은 순간의 값. 키가 없거나 숫자가 아니면 0. */
+    getNumbers(keys: readonly string[]): Promise<number[]>;
+
+    /** 숫자 키가 지금 expected 일 때만(없는 키는 0) next 로 바꾸고 만료를 건다. 바꿨으면 true. */
+    compareAndSet(key: string, expected: number, next: number, ttlMs: number): Promise<boolean>;
+
+    /**
      * 키 삭제. 없어도 에러 없이 no-op.
      */
     del(key: string): Promise<void>;

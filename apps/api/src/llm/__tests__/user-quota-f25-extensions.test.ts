@@ -28,7 +28,7 @@ jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }))
 jest.mock('../../storage', () => { const { MemoryStore } = jest.requireActual('../../storage/memory-store'); const store = new MemoryStore(); return { getKeyValueStore: () => store }; });
 
 import { reserveUserQuota, settleUserQuota, checkOrgBudget, checkUserCostBudget, recordUserUsage, getUserQuotaStatus,
-    orgMonthKey, costMonthKey, chargeOrgFor, clearOrgBudgetCache } from '../user-quota';
+    orgMonthKey, costMonthKey, weekBucketKey, readBucket, chargeOrgFor, clearOrgBudgetCache } from '../user-quota';
 import { clearQuotaOverrideCache, resolveEffectiveLimits, pickLimit } from '../../services/cost/quota-overrides';
 import { clearQuotaGrantCache } from '../../services/cost/quota-grants';
 import { getKeyValueStore } from '../../storage';
@@ -150,14 +150,15 @@ describe('조직 자체 월 버킷', () => {
         listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'ob6', budget: 100_000, costBudgetMicros: 0 }]);
         listMembershipsForUser.mockResolvedValue([{ orgId: 'ob6', role: 'member' }]);
         const store = getKeyValueStore();
-        const real = store.incrBy.bind(store);
-        const spy = jest.spyOn(store, 'incrBy').mockImplementation(async (k: string, n: number) => {
-            if (k.startsWith('llmqo:') && n > 0) throw new Error('kv down');
-            return real(k, n);
+        const real = store.incrByMany.bind(store);
+        const spy = jest.spyOn(store, 'incrByMany').mockImplementation(async (entries) => {
+            if (entries.some((e) => e.key.startsWith('llmqo:') && e.amount > 0)) throw new Error('kv down');
+            return real(entries);
         });
         try {
             await expect(reserveUserQuota('b-g', 300, now)).resolves.toMatchObject({ estimate: 0, keys: [] });
             expect((await store.get(`llmq:b-g:h:${Math.floor(now / 3_600_000)}`)) ?? 0).toBe(0);
+            expect(await readBucket(weekBucketKey('b-g', now), now)).toEqual({ bucket: 0, held: 0 });
         } finally { spy.mockRestore(); }
     });
 

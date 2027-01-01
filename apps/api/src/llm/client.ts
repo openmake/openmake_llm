@@ -168,7 +168,8 @@ export class LLMClient {
         },
     ): Promise<ChatMessage & { metrics?: UsageMetrics; aborted?: true; /** 끊긴 답에서 버린 도구 호출 조각 */ droppedToolText?: string }> {
         const reservation = await this.reserveQuota(messages, options?.num_predict);
-        let settledTokens = 0;
+        const localUsage = { model: '', promptTokens: 0, completionTokens: 0 };
+        let sent = false;
         // 셰도우 계측(158) — 첫 청크(본문·추론·도구 호출)까지와 전체 시간
         const startedAt = Date.now();
         let firstChunkAt: number | null = null;
@@ -265,7 +266,9 @@ export class LLMClient {
             }),
         );
 
-        return withSpan(
+        sent = true;
+        // 기다려야 finally 의 정산이 호출이 끝난 뒤에 돈다
+        return await withSpan(
             'llm-client',
             'llm.chat',
             async (span) => {
@@ -297,13 +300,8 @@ export class LLMClient {
                     // 않도록 건너뛴다. BYOK 귀속(onUsage)은 면제와 무관하게 항상 수행.
                     if (!this.config.quotaExempt) {
                         getApiUsageTracker().record(totalTokens);  // 전역 aggregate (dashboard 관측용)
-                        settledTokens = totalTokens;  // per-user 버킷은 finally 의 settle 이 예약분과 정산
-                        // 비용 원장(F25) — 로컬 토큰. 단가는 cost_rates/env, 기본 0
-                        recordLlmCost({
-                            userId: this.config.userId, model: poolDecision.model, external: false,
-                            promptTokens: result.metrics?.prompt_tokens ?? 0, completionTokens: result.metrics?.completion_tokens ?? 0,
-                            costOwner: 'user', ctx: this.config.costContext,
-                        });
+                        // per-user 버킷과 비용 원장은 finally 에서 차례로 적는다
+                        Object.assign(localUsage, { model: poolDecision.model, promptTokens: result.metrics?.prompt_tokens ?? 0, completionTokens: result.metrics?.completion_tokens ?? 0 });
                     }
                     try {
                         this.config.onUsage?.({
@@ -332,7 +330,8 @@ export class LLMClient {
             },
         );
         } catch (err) {
-            recordLlmRequestMetric({
+            // 여기서는 보내기 전의 실패만 적는다
+            if (!sent) recordLlmRequestMetric({
                 ...metricBase(),
                 ttftMs: firstChunkAt !== null ? firstChunkAt - startedAt : null,
                 totalMs: Date.now() - startedAt,
@@ -341,7 +340,14 @@ export class LLMClient {
             throw err;
         } finally {
             // 예약 정산 — 성공은 실측 토큰, 오류·중단은 0(전액 환불). fail-open.
-            void settleUserQuota(reservation, settledTokens);
+            const localTokens = localUsage.promptTokens + localUsage.completionTokens;
+            // 비용 원장(F25) — 로컬 토큰. 단가는 cost_rates/env, 기본 0. 버킷을 정산한 뒤에 적는다(settleUserQuota). 답은 이것을 기다리지 않는다.
+            void settleUserQuota(reservation, localTokens).then((onStored) => {
+                if (localTokens > 0) void recordLlmCost({
+                    userId: this.config.userId, external: false, costOwner: 'user', ctx: this.config.costContext, onStored,
+                    ...(reservation && { occurredAt: new Date(reservation.at) }), ...localUsage,
+                });
+            });
         }
     }
 

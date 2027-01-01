@@ -57,12 +57,12 @@ describe('reserveUserQuota', () => {
 
     it('QUOTA_FAIL_MODE=closed + 저장소 장애 → QuotaUnavailableError, open 이면 통과', async () => {
         const store = getKeyValueStore();
-        const spy = jest.spyOn(store, 'incrBy').mockRejectedValue(new Error('kv down'));
+        const spy = jest.spyOn(store, 'incrByMany').mockRejectedValue(new Error('kv down'));
         process.env.QUOTA_FAIL_MODE = 'closed'; resetConfig();
         await expect(reserveUserQuota('u1', 10, NOW)).rejects.toThrow(QuotaUnavailableError);
         process.env.QUOTA_FAIL_MODE = 'open'; resetConfig();
         const r = await reserveUserQuota('u1', 10, NOW);
-        expect(r).toEqual({ userId: 'u1', estimate: 0, keys: [] });
+        expect(r).toEqual({ userId: 'u1', estimate: 0, at: expect.any(Number), keys: [] });
         spy.mockRestore();
     });
 });

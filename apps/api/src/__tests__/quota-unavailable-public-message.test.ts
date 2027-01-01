@@ -94,7 +94,7 @@ describe('REST 글로벌 errorHandler × QuotaUnavailableError', () => {
 
 describe('던지는 지점(user-quota)의 내부 로그', () => {
     it('reserveUserQuota 저장소 장애: 던지는 오류는 공개 문구, 로그에는 원문(설정 이름)과 원인', async () => {
-        jest.spyOn(getKeyValueStore(), 'incrBy').mockRejectedValue(new Error('kv down'));
+        jest.spyOn(getKeyValueStore(), 'incrByMany').mockRejectedValue(new Error('kv down'));
         const err = await reserveUserQuota('u1', 10, NOW).catch((e: unknown) => e);
         expect(err).toBeInstanceOf(QuotaUnavailableError);
         expect((err as Error).message).not.toContain(SETTING);

@@ -35,10 +35,10 @@ export function QuotaBar({
   );
 }
 
-/** 한도가 없는 창 — 막대 없이 "제한 없음". 쓴 양을 주면 함께 보인다 */
+/** 한도가 없는 창 — 막대 없이 쓴 양과 "제한 없음" */
 export function UnlimitedQuotaLine({ label, used, locale, unlimitedLabel, resetLabel }: {
   label: string;
-  used?: number;
+  used: number;
   locale: string;
   unlimitedLabel: string;
   resetLabel?: string;
@@ -47,7 +47,7 @@ export function UnlimitedQuotaLine({ label, used, locale, unlimitedLabel, resetL
     <div>
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-xs font-medium text-fg-2">{label}</span>
-        <span className="font-mono text-xs text-muted">{used === undefined ? "" : `${used.toLocaleString(locale)} · `}{unlimitedLabel}</span>
+        <span className="font-mono text-xs text-muted">{used.toLocaleString(locale)} · {unlimitedLabel}</span>
       </div>
       {resetLabel && <p className="mt-1 text-[11px] text-muted">{resetLabel}</p>}
     </div>

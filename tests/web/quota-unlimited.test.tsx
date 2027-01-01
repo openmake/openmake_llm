@@ -37,13 +37,14 @@ const usageRoutes = (hourly: object, weekly: object): Routes => ({
   'GET /api/usage/cost': () => fail(500, 'INTERNAL', 'x'),
 });
 
-test('한도가 없으면 "제한 없음"만 보이고, 막힌다는 말·막대·증액 단추는 없다', async () => {
+test('한도가 없으면 쓴 양과 "제한 없음"을 보이고, 막힌다는 말·막대·증액 단추는 없다', async () => {
   signIn('user');
   const v = await mount(<Providers><UsagePage /></Providers>, usageRoutes(win(1234567, 0), win(7654321, 0)));
   try {
     await v.until(() => v.text().includes(u.quotaUnlimitedNote), '한도 없음 안내');
-    assert.equal(v.text().split(u.quotaUnlimited).length - 1, 2);
-    for (const gone of [u.quotaSubtitle, u.quotaExceeded, u.quotaRequestMore, '1,234,567', '7,654,321', '/ 0', '(0%)']) assert.ok(!v.text().includes(gone), gone);
+    assert.ok(v.text().includes(`1,234,567 · ${u.quotaUnlimited}`));
+    assert.ok(v.text().includes(`7,654,321 · ${u.quotaUnlimited}`));
+    for (const gone of [u.quotaSubtitle, u.quotaExceeded, u.quotaRequestMore, '/ 0', '(0%)']) assert.ok(!v.text().includes(gone), gone);
   } finally {
     await v.cleanup();
   }
@@ -54,7 +55,7 @@ test('한쪽에만 한도가 있으면 그쪽은 막대, 다른 쪽은 "제한 �
   const v = await mount(<Providers><UsagePage /></Providers>, usageRoutes(win(50, 0), win(250, 1000)));
   try {
     await v.until(() => v.text().includes('250 / 1,000 (25%)'), '주간 막대');
-    assert.ok(v.text().includes(u.quotaUnlimited));
+    assert.ok(v.text().includes(`50 · ${u.quotaUnlimited}`));
     assert.ok(v.text().includes(u.quotaSubtitle));
     assert.ok(!v.text().includes(u.quotaExceeded));
   } finally {
