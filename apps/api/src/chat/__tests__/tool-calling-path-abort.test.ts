@@ -12,7 +12,7 @@ jest.mock('../../utils/logger', () => ({
     createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }),
 }));
 jest.mock('../request-persistence', () => ({
-    saveAssistantMessage: (...args: unknown[]) => mockSave(...args),
+    saveToolConversationAnswer: (...args: unknown[]) => mockSave(...args),
 }));
 
 import { handleToolCallingPath } from '../tool-calling-path';
