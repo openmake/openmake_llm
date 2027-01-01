@@ -3,7 +3,8 @@ import { cn } from "@/lib/utils";
 export interface QuotaWindow {
   used: number;
   limit: number;
-  remaining: number;
+  /** 한도가 없으면 null */
+  remaining: number | null;
 }
 export function QuotaBar({
   label,
@@ -28,6 +29,25 @@ export function QuotaBar({
       </div>
       <div className="h-2 w-full overflow-hidden rounded-pill bg-surface-2">
         <div className={cn("h-full rounded-pill transition-[width]", tone)} style={{ width: `${Math.max(1, pct)}%` }} />
+      </div>
+      <p className="mt-1 text-[11px] text-muted">{resetLabel}</p>
+    </div>
+  );
+}
+
+/** 한도가 없는 창 — 쓴 양만 보인다 */
+export function UnlimitedQuotaLine({ label, used, locale, unlimitedLabel, resetLabel }: {
+  label: string;
+  used: number;
+  locale: string;
+  unlimitedLabel: string;
+  resetLabel: string;
+}) {
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-xs font-medium text-fg-2">{label}</span>
+        <span className="font-mono text-xs text-muted">{used.toLocaleString(locale)} · {unlimitedLabel}</span>
       </div>
       <p className="mt-1 text-[11px] text-muted">{resetLabel}</p>
     </div>

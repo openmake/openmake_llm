@@ -65,6 +65,9 @@ const inputCls =
   "h-9 w-full rounded-md border border-border bg-surface-2 px-3 text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none";
 
 /** 설정 1행 — 출처 뱃지 + 입력 + 저장/초기화 */
+/** 0 이 "한도 없음" 인 설정 */
+const ZERO_IS_UNLIMITED = new Set(["LLM_HOURLY_TOKEN_LIMIT", "LLM_WEEKLY_TOKEN_LIMIT"]);
+
 function SettingRow({ setting, busy, onSave, onReset }: {
   setting: SettingView;
   busy: boolean;
@@ -108,6 +111,9 @@ function SettingRow({ setting, busy, onSave, onReset }: {
         )}
         {setting.requiresRestart && (
           <Badge tone="warn" className="shrink-0 whitespace-nowrap">{t("restartRequired")}</Badge>
+        )}
+        {ZERO_IS_UNLIMITED.has(setting.key) && (
+          <span className="basis-full text-xs text-muted">{t("zeroIsUnlimited")}</span>
         )}
       </div>
       <input

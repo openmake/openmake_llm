@@ -28,8 +28,8 @@ interface MonitoringHourly {
 
 /** 전역 tracker 기준 쿼터(GET /api/monitoring/quota) — per-user 와 다른 관측치라 admin 섹션에만 둔다. */
 interface MonitoringQuota {
-  hourly: { used: number; limit: number; remaining: number };
-  weekly: { used: number; limit: number; remaining: number };
+  hourly: { used: number; limit: number; remaining: number | null };
+  weekly: { used: number; limit: number; remaining: number | null };
 }
 
 export function SystemTokenMonitor() {
