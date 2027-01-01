@@ -12,7 +12,7 @@ import ko from "@/messages/ko.json";
 import { RemoteViewer } from "./viewer";
 import "./remote.css";
 
-/** 글은 한국어와 영어뿐이다 */
+/** 이 화면은 한국어와 영어로만 보인다. 다른 언어의 글은 아직 쓰지 않는다 */
 const textOf = async () => ((await getLocale()) === "ko" ? { locale: "ko", remote: ko.remote } : { locale: "en", remote: en.remote });
 
 export async function generateMetadata(): Promise<Metadata> {
