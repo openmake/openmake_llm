@@ -107,6 +107,6 @@ export const config = {
     // 아티팩트 셸 — 셸 자기 CSP(강제, lib/artifact-frame-csp)를 요청 때 붙인다. 위와 같은 이유로 문자열 리터럴(JSON PATH 와 같은 값).
     { source: "/artifact-frame.html" },
     // 폰 화면 — 미리 받기(prefetch)로 온 것도 잡는다. 첫째 항목은 그것을 빼서, 그대로 두면 앱의 틀이 실린 채 나간다.
-    { source: "/remote/:path*" },
+    { source: "/remote" },
   ],
 };

@@ -211,7 +211,7 @@ test('폰 화면: 자기 강제 CSP 와 표만 받고, 보고 전용 정책과 �
 });
 
 test('폰 화면: 다른 화면은 표를 받지 않고(클라이언트가 보내도), 미리 받기로 온 폰 화면도 자기 항목이 잡는다', () => {
-  for (const p of ['/', '/remotes', '/settings']) {
+  for (const p of ['/', '/remotes', '/settings', '/remote/none', '/remote/a/b']) {
     const res = call(`https://chat.example.test${p}`, { [REMOTE_ROUTE.HEADER]: '1' });
     assert.equal(forwardedRequestHeaders(res)[REMOTE_ROUTE.HEADER], undefined, p);
     assert.equal(res.headers.get(CSP_HEADER.ENFORCE), null, p);
@@ -235,7 +235,7 @@ test('폰 화면: 앱의 틀이 빠지는 것은 경로가 정한다. 요청이 
     for (const mark of marks) {
       const sent = { ...prefetch, [REMOTE_ROUTE.HEADER]: mark } as Record<string, string>;
       const said = JSON.stringify(sent);
-      for (const p of ['/', '/settings', '/remotes', '/Remote', '/없는-화면', '/a.png', '/_next/x', '/generated/x', '/api-keys']) {
+      for (const p of ['/', '/settings', '/remotes', '/Remote', '/remote/없는-화면', '/없는-화면', '/a.png', '/_next/x', '/generated/x', '/api-keys']) {
         assert.equal(isRemoteRequest(reaches(encodeURI(p), sent).headers), false, `${p} ${said}`);
       }
       assert.equal(isRemoteRequest(reaches(REMOTE_ROUTE.PATH, sent).headers), true, said);
@@ -246,6 +246,11 @@ test('폰 화면: 앱의 틀이 빠지는 것은 경로가 정한다. 요청이 
   }
 });
 
+test('폰 화면: next.config 가 붙이는 머리말도 이 화면 하나에만 간다', () => {
+  const sources = [...readFileSync(join(process.cwd(), 'apps/web/next.config.ts'), 'utf8').matchAll(/source: "(\/remote[^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(sources, [REMOTE_ROUTE.PATH]);
+});
+
 test('폰 화면: 표를 실어 와도 proxy 를 거치는 길이 늘지 않고, 거친 응답의 머리말도 표가 없을 때와 같다', () => {
   /** 부를 때마다 다른 nonce 만 지운다 */
   const answer = (p: string, sent: Record<string, string>) => {
@@ -253,7 +258,7 @@ test('폰 화면: 표를 실어 와도 proxy 를 거치는 길이 늘지 않고,
     return Object.fromEntries([...call(`https://chat.example.test${p}`, sent).headers]
       .filter(([name]) => !name.startsWith('x-middleware-')).map(([name, value]) => [name, value.replace(/'nonce-[^']+'/g, 'nonce')]));
   };
-  const paths = ['/', '/settings', '/remotes', '/icons', '/sw.js', '/a.png', '/manifest.webmanifest', '/_next/static/chunks/main.js', '/generated/a.png', '/api/x', ARTIFACT_FRAME_SHELL.PATH];
+  const paths = ['/', '/settings', '/remotes', '/remote/none', '/icons', '/sw.js', '/a.png', '/manifest.webmanifest', '/_next/static/chunks/main.js', '/generated/a.png', '/api/x', ARTIFACT_FRAME_SHELL.PATH];
   for (const prefetch of [{}, { 'next-router-prefetch': '1' }, { purpose: 'prefetch' }, { purpose: 'other' }] as Record<string, string>[]) {
     for (const p of paths) assert.deepEqual(answer(p, { ...prefetch, [REMOTE_ROUTE.HEADER]: '1' }), answer(p, prefetch), `${p} ${JSON.stringify(prefetch)}`);
   }

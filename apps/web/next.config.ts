@@ -170,7 +170,7 @@ const nextConfig: NextConfig = {
       },
       // 폰 화면 — 주소의 # 뒤에 짝짓기 값이 온다. 레퍼러는 # 뒤를 싣지 않지만 아예 보내지 않는다. CSP 는 proxy.ts 가 붙인다.
       {
-        source: "/remote/:path*",
+        source: "/remote",
         headers: [
           { key: "Cache-Control", value: "private, no-store" },
           { key: "Referrer-Policy", value: "no-referrer" },
