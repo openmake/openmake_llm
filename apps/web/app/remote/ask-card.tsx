@@ -36,7 +36,7 @@ export function AskCard({ card, more, link }: { card: Card; more: number; link: 
           <dl>
             {command.skill !== null && <><dt>{t("skill")}</dt><dd>{command.skill}</dd></>}
             <dt>{t("folder")}</dt><dd className="mono">{command.folder}</dd>
-            <dt>{command.sandbox ? t("sandboxOn") : t("sandboxOff")}</dt><dd>{command.sandboxNote}</dd>
+            <dt>{t("sandboxOn")}</dt><dd>{command.sandboxNote}</dd>
           </dl>
         </>
       )}

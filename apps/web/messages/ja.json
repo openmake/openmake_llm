@@ -5841,7 +5841,6 @@
     "folder": "フォルダー",
     "skill": "スキル",
     "sandboxOn": "サンドボックス オン",
-    "sandboxOff": "サンドボックス オフ",
     "note": {
       "allowedCommand": "承認しました — コマンドを実行しています。",
       "allowed": "承認しました。",

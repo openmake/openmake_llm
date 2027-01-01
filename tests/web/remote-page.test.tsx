@@ -136,9 +136,9 @@ test('화면: 물음을 모두 그린 뒤에 그렸다고 하고, 단추는 그 
     assert.ok(!doc.querySelector('.ask')?.textContent?.includes('[same]'));
     const ask = await desk.ask(commandAsk(1, `ls ${evil}`, {
         title: '명령', body: '몸글',
-        command: { text: `ls ${evil}`, notes: ['여러 줄'], skill: 'skill: run.sh', folder: '/work/omk', sandbox: false, sandboxNote: '막지 않음' },
+        command: { text: `ls ${evil}`, notes: ['여러 줄'], skill: 'skill: run.sh', folder: '/work/omk', sandbox: true, sandboxNote: '네트워크 없음' },
     }));
-    await drawn(2, ask, ['명령', '몸글', evil, '여러 줄', 'skill: run.sh', '/work/omk', ko.remote.sandboxOff, '막지 않음']);
+    await drawn(2, ask, ['명령', '몸글', evil, '여러 줄', 'skill: run.sh', '/work/omk', ko.remote.sandboxOn, '네트워크 없음']);
     assert.ok(doc.querySelector('.ask img') === null);
     await v.until(() => !v.button(ko.remote.allow).disabled, '단추');
     await v.click(v.button(ko.remote.allow));
@@ -280,6 +280,23 @@ test('화면: PC 에서만 답하는 물음에는 단추가 없고, 대화의 �
     assert.ok(v.text().includes('42.0초'));
     await v.click(v.button(ko.remote.stop));
     await v.until(() => desk.of('json').some((h) => (h.json as { type: string }).type === 'stop'), '멈춤');
+});
+
+test('화면: PC 에서만 답하는 물음은 목록을 되풀이해 받아도 쌓이지 않고, 번호가 겹친 목록은 그리지 않는다', async (t) => {
+    const { v, desk } = await show(t);
+    await v.until(() => v.text().includes(ko.remote.linked), '이어짐');
+    const now = { ...JSON.parse(LINES[1]), asks: [] };
+    const rows = () => [...v.window.document.querySelectorAll('.pconly pre')].map((e) => e.textContent);
+    const list = (...ids: number[]) => desk.json(JSON.stringify({ ...now, deskOnly: ids.map((id) => ({ id, title: `물음 ${id}` })) }));
+    for (let i = 0; i < 4; i += 1) {
+        await list(1, 2);
+        await v.until(() => rows().join() === '물음 1,물음 2', '첫 목록');
+        await list(3);
+        await v.until(() => rows().join() === '물음 3', '둘째 목록');
+    }
+    await list(4, 4);
+    await v.until(() => desk.closes.length === 1, '끊음');
+    assert.deepEqual(rows(), []);
 });
 
 test('화면: 잠기거나 끊기면 대화가 남지 않고, 영어로도 모두 그려진다', async (t) => {

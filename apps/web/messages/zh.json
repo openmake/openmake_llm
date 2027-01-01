@@ -5841,7 +5841,6 @@
     "folder": "文件夹",
     "skill": "技能",
     "sandboxOn": "沙箱已开启",
-    "sandboxOff": "沙箱已关闭",
     "note": {
       "allowedCommand": "已批准 — 命令正在运行。",
       "allowed": "已批准。",

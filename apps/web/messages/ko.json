@@ -5841,7 +5841,6 @@
     "folder": "폴더",
     "skill": "스킬",
     "sandboxOn": "샌드박스 켬",
-    "sandboxOff": "샌드박스 끔",
     "note": {
       "allowedCommand": "허용했습니다 — 명령이 돌고 있습니다.",
       "allowed": "허용했습니다.",

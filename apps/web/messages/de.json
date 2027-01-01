@@ -5841,7 +5841,6 @@
     "folder": "Ordner",
     "skill": "Skill",
     "sandboxOn": "Sandbox an",
-    "sandboxOff": "Sandbox aus",
     "note": {
       "allowedCommand": "Freigegeben – der Befehl läuft.",
       "allowed": "Freigegeben.",

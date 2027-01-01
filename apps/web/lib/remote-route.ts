@@ -3,7 +3,7 @@ import { CSP_DIRECTIVE, CSP_SOURCE } from "./csp-policy";
 /**
  * 폰 화면(`/remote`)의 틀 — 이 경로에는 분석, 로그인 확인, 제3자 스크립트를 싣지 않고 강제 CSP 를 준다.
  * proxy.ts 가 경로를 보고 정책과 표(`HEADER`)를 붙이고, 루트 레이아웃이 그 표를 읽어 앱의 틀을 뺀다.
- * 레퍼러·캐시·색인 헤더는 next.config.ts 가 붙인다.
+ * 레퍼러·캐시·색인·프레임 헤더도 proxy.ts 가 붙인다 — next.config.ts 의 headers 는 대소문자를 가리지 않아 `/Remote` 같은 다른 주소에도 붙는다.
  */
 export const REMOTE_ROUTE = {
   PATH: "/remote",
@@ -28,6 +28,14 @@ export const REMOTE_HEAD = `<script>${TAKE_QR}</script>`;
 
 /** 이 화면 하나뿐이다. 아래 경로에는 화면이 없어 다른 없는 주소와 같이 다룬다 */
 export const isRemotePath = (pathname: string): boolean => pathname === REMOTE_ROUTE.PATH;
+
+/** 이 화면의 응답에 CSP 와 함께 붙이는 것. 주소의 # 뒤에 짝짓기 값이 온다 — 레퍼러는 # 뒤를 싣지 않지만 아예 보내지 않는다 */
+export const REMOTE_HEADERS = {
+  "Cache-Control": "private, no-store",
+  "Referrer-Policy": "no-referrer",
+  "X-Robots-Tag": "noindex, nofollow",
+  "X-Frame-Options": "DENY",
+} as const;
 
 const MARK = Symbol.for("openmake.remote-mark");
 const shared = globalThis as { [MARK]?: string };
