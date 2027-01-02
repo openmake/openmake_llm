@@ -40,6 +40,7 @@ import { MCP_EXTERNAL_TOOL_LIMITS } from '../../config/timeouts';
 import { MCP_ELICITATION_ENABLED, MCP_IDEMPOTENCY_META_KEY } from '../../config/runtime-limits';
 import { getToolCallIdempotencyKey } from '../../utils/tool-call-context';
 import { unknownOutcomeNotice } from './call-outcome-prompt';
+import { isHttpCutAfterConnect } from './http-cut';
 import { dropHiddenArgs, sdkResultToMCPToolResult, sdkToolToMCPTool, type SDKCallToolResult, type SDKTool } from './tool-schema';
 import { offloadMediaBlocks } from './media-content';
 import { ElicitationCallTracker } from './elicitation-bridge';
@@ -371,14 +372,18 @@ export class ExternalMCPClient extends EventEmitter {
             // status 를 'error' 로 내려 supervisor.safeSpawn 의 liveness 가드가 다음
             // ensureUserServers 에서 이 client 를 evict → fresh respawn 하게 한다.
             // (이 표시가 없으면 status 는 'connected' 로 남아 도구가 영구 "Not connected".)
+            const mayHaveRun = !readOnly && this.callsSent !== sentBefore;
+            const unknown = () => [{ type: 'text' as const, text: unknownOutcomeNotice(`${this.config.name}::${name}`, message) }];
             if (isConnectionDeathError(message)) {
                 this.status = 'error';
                 this.lastError = message;
-                const connectionLost = readOnly || this.callsSent === sentBefore ? 'safe' : 'unknown';
+                const connectionLost = mayHaveRun ? 'unknown' : 'safe';
                 logger.warn(`"${this.config.name}" 호출 중 연결 끊김(${name}, ${connectionLost}): ${message}`);
-                if (connectionLost === 'unknown') return { content: [{ type: 'text', text: unknownOutcomeNotice(`${this.config.name}::${name}`, message) }], isError: true, connectionLost };
+                if (connectionLost === 'unknown') return { content: unknown(), isError: true, connectionLost };
                 return { content: [{ type: 'text', text: `도구 실행 오류 (${this.config.name}::${name}): ${message}` }], isError: true, connectionLost };
             }
+            // HTTP 요청 하나가 끊긴 것 — 연결은 그대로 두고 다시 보내지 않는다
+            if (mayHaveRun && isHttpCutAfterConnect(error)) return { content: unknown(), isError: true };
             return {
                 content: [{ type: 'text', text: `도구 실행 오류 (${this.config.name}::${name}): ${message}` }],
                 isError: true,
