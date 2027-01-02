@@ -43,7 +43,7 @@ const ask = async (abortSignal?: AbortSignal) => {
     const onToolCall = jest.fn();
     const startedAt = Date.now();
     const out = await new LocalLLMProvider(client)
-        .streamChat({ messages: [{ role: 'user', content: 'q' }], modelId: 'm', ...(abortSignal && { abortSignal }) }, { onToken: (t) => { text += t; }, onToolCall })
+        .streamChat({ messages: [{ role: 'user', content: 'q' }], modelId: 'm', thinking: false, ...(abortSignal && { abortSignal }) }, { onToken: (t) => { text += t; }, onToolCall })
         .then((result) => ({ result, error: undefined }), (error: Error & { code?: string }) => ({ result: undefined, error }));
     return { ...out, text, onToolCall, ms: Date.now() - startedAt };
 };
