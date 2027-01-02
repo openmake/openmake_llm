@@ -27,17 +27,21 @@ function selfNpxSpec(command: string, args: string[]): string | undefined {
     return specs.find((s) => SELF_NPX_PACKAGES.includes(npmPackageName(s)));
 }
 
-/** docker 메모리 표기(`512m`·`1g`) → 바이트. 읽지 못하면 0 */
+/** docker 메모리 표기(`512m`·`1.5g`·`1024MB`) → 바이트. 읽지 못하거나 상한 없음(`0`)이면 0 */
 function memoryBytes(s: string): number {
-    const m = /^(\d+)([bkmg]?)$/i.exec(s.trim());
-    return m ? Number(m[1]) * 1024 ** Math.max(0, 'bkmg'.indexOf(m[2].toLowerCase() || 'b')) : 0;
+    const m = /^(\d+(?:\.\d+)?)\s*([kmgt]?)i?b?$/i.exec(s.trim());
+    return m ? Number(m[1]) * 1024 ** ' kmgt'.indexOf(m[2].toLowerCase() || ' ') : 0;
 }
 
-/** PURE: 이 서버의 메모리 상한 — 기본 상한이 더 크면 기본 그대로, 대상이 아니면 undefined (No-Hardcoding — env override) */
+const DEFAULT_MEMORY = '1g';
+
+/** PURE: 이 서버의 메모리 상한 — 기본 상한이 더 크거나 없으면(`0`) 기본 그대로, 대상이 아니면 undefined (No-Hardcoding — env override) */
 export function selfNpxMemory(command: string, args: readonly unknown[], base: string): string | undefined {
     if (!selfNpxSpec(command, args.map(String))) return undefined;
-    const own = process.env.MCP_SANDBOX_SELF_NPX_MEMORY || '1g';
-    return memoryBytes(base) > memoryBytes(own) ? base : own;
+    const set = (process.env.MCP_SANDBOX_SELF_NPX_MEMORY ?? '').trim();
+    const own = memoryBytes(set) > 0 ? set : DEFAULT_MEMORY;
+    const baseBytes = memoryBytes(base);
+    return baseBytes === 0 || baseBytes > memoryBytes(own) ? base : own;
 }
 
 /** PURE: 자기 패키지를 `npx` 로 다시 부르는 서버면 설치본을 이어 준 뒤 원래 명령을 exec 하는 명령, 아니면 undefined */
@@ -48,7 +52,8 @@ export function wrapWithSelfNpxLink(command: string, args: string[]): string[] |
     const { opts } = splitNpxArgs(args);
     const yes = opts.includes('-y') || opts.includes('--yes') ? [] : ['-y'];
     const find = q([command, ...yes, ...opts, `--package=${spec}`, '-c', `command -v ${npmPackageName(spec)}`]);
-    const link = `bin=$(${find} </dev/null) && [ -n "$bin" ] && mkdir -p node_modules && rm -f node_modules/.bin`
-        + ' && ln -s "$(dirname "$bin")" node_modules/.bin || true';
+    // 지난번에 이은 것부터 지운다 — 찾기에 실패했을 때 옛 판이 남지 않게. 서버가 만든 진짜 폴더는 지워지지 않으므로 그 안에 명령을 하나씩 잇는다.
+    const link = `rm -f node_modules/.bin 2>/dev/null; bin=$(${find} </dev/null) && [ -n "$bin" ] && mkdir -p node_modules`
+        + ' && if [ -d node_modules/.bin ]; then ln -sf "$(dirname "$bin")"/* node_modules/.bin/; else ln -s "$(dirname "$bin")" node_modules/.bin; fi || true';
     return ['sh', '-c', `${link}; exec ${q([command, ...args])}`];
 }

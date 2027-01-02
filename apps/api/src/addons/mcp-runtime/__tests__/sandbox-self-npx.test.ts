@@ -16,7 +16,7 @@ const cfg: SandboxConfig = {
 const dockerArgs = (command: string, args: string[]): string[] => buildDockerArgs({ command, args, serverId: 's', network: 'none' }, cfg);
 
 /** 가짜 npx 로 스크립트를 실제로 돌린다 — `-c` 는 설치본의 명령 경로를 내고, 나머지는 받은 인자를 적는다 */
-function runWithFakeNpx(args: string[], found: boolean): { stdout: string; bin: string | null; installed: string } {
+function runWithFakeNpx(args: string[], found: boolean, before?: (bin: string) => void): { stdout: string; bin: string | null; installed: string; command: string | null } {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'self-npx-')));
     try {
         const installed = path.join(dir, 'cache/_npx/abc/node_modules/.bin');
@@ -24,10 +24,14 @@ function runWithFakeNpx(args: string[], found: boolean): { stdout: string; bin: 
         for (const d of [installed, home, path.join(dir, 'fake')]) fs.mkdirSync(d, { recursive: true });
         fs.writeFileSync(path.join(dir, 'fake/npx'),
             `#!/bin/sh\nfor a in "$@"; do [ "$a" = -c ] && { ${found ? `echo ${installed}/agentic-flow; exit 0` : 'exit 1'}; }; done\necho "server $*"\n`, { mode: 0o755 });
+        fs.writeFileSync(path.join(installed, 'agentic-flow'), '');
+        const link = path.join(home, 'node_modules/.bin');
+        if (before) { fs.mkdirSync(path.dirname(link)); before(link); }
         const [cmd, ...rest] = wrapWithSelfNpxLink('npx', args)!;
         const stdout = execFileSync(cmd, rest, { cwd: home, encoding: 'utf8', env: { PATH: `${path.join(dir, 'fake')}:/usr/bin:/bin` } });
-        const link = path.join(home, 'node_modules/.bin');
-        return { stdout, bin: fs.existsSync(link) ? fs.readlinkSync(link) : null, installed };
+        const target = (p: string): string | null => (fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() ? fs.readlinkSync(p) : null);
+        const command = path.join(link, 'agentic-flow');
+        return { stdout, bin: target(link), installed, command: fs.existsSync(command) ? fs.realpathSync(command) : null };
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -46,6 +50,20 @@ describe('자기 패키지를 npx 로 다시 부르는 서버', () => {
         expect(r.stdout).toBe('server -y agentic-flow@3.4.0 mcp start\n');
     });
 
+    it('지난번에 이은 것은 새 설치본으로 바꾸고, 찾지 못하면 남기지 않는다', () => {
+        const stale = (bin: string): void => fs.symlinkSync('/old/_npx/node_modules/.bin', bin);
+        const ok = runWithFakeNpx(['-y', 'agentic-flow@3.4.1'], true, stale);
+        expect(ok.bin).toBe(ok.installed);
+        expect(runWithFakeNpx(['-y', 'agentic-flow@3.4.1'], false, stale).bin).toBeNull();
+    });
+
+    it('그 자리에 진짜 폴더가 있으면 지우지 않고 그 안에 명령을 잇는다', () => {
+        const r = runWithFakeNpx(['-y', 'agentic-flow@3.4.0'], true, (bin) => { fs.mkdirSync(bin); fs.writeFileSync(path.join(bin, 'mine'), ''); });
+        expect(r.bin).toBeNull();
+        expect(r.command).toBe(path.join(r.installed, 'agentic-flow'));
+        expect(r.stdout).toBe('server -y agentic-flow@3.4.0\n');
+    });
+
     it('찾을 때 고정한 판과 npx 옵션을 그대로 쓴다', () => {
         const script = dockerArgs('npx', ['--registry', 'https://r.example', 'agentic-flow@3.4.0', 'mcp', 'start']).at(-1)!;
         expect(script).toContain("'npx' '-y' '--registry' 'https://r.example' '--package=agentic-flow@3.4.0' '-c' 'command -v agentic-flow'");
@@ -62,11 +80,13 @@ describe('자기 패키지를 npx 로 다시 부르는 서버', () => {
             return ['--memory', '--memory-swap', '--pids-limit'].map((k) => a[a.indexOf(k) + 1]);
         };
         expect(memory('npx')).toEqual(['1g', '1g', '256']);
-        expect(memory('npx', '2048m')).toEqual(['2048m', '2048m', '256']);
+        for (const bigger of ['2048m', '1.5g', '1.5 GB', '2147483648', '0']) expect(memory('npx', bigger)).toEqual([bigger, bigger, '256']);
         expect(memory('uvx')).toEqual(['512m', '512m', '256']);
-        process.env.MCP_SANDBOX_SELF_NPX_MEMORY = '1536m';
         try {
-            expect(memory('npx')).toEqual(['1536m', '1536m', '256']);
+            for (const [set, want] of [['1536m', '1536m'], [' 1.5g ', '1.5g'], ['   ', '1g'], ['lots', '1g']]) {
+                process.env.MCP_SANDBOX_SELF_NPX_MEMORY = set;
+                expect(memory('npx')).toEqual([want, want, '256']);
+            }
         } finally {
             delete process.env.MCP_SANDBOX_SELF_NPX_MEMORY;
         }
