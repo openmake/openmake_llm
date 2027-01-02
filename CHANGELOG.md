@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.243.1](https://github.com/openmake/openmake_llm/compare/v1.243.0...v1.243.1) (2027-01-02)
+
+
+### 🐛 버그 수정
+
+* **llm:** 상류에 닿지 못한 호출은 끊은 호출로 적지 않는다 ([bba4123](https://github.com/openmake/openmake_llm/commit/bba41232f28a530c6d58edd36c5d27f77193a60e))
+* **llm:** 상류에 닿지 못한 호출은 끊은 호출로 적지 않는다 ([e2cc5b8](https://github.com/openmake/openmake_llm/commit/e2cc5b86bbb9becfb07c91b746a9a5082bc503d7))
+
 ## [1.243.0](https://github.com/openmake/openmake_llm/compare/v1.242.2...v1.243.0) (2027-01-02)
 
 
