@@ -32,6 +32,7 @@ import { buildFileContext, buildUrlContext, composeAttachContext, getCachedAttac
 import type { PdfVisionResult } from '../services/chat-service/pdf-vision';
 import { buildTurnAttachments } from '../services/chat-service/turn-attachments';
 import { saveAssistantMessage } from '../chat/request-persistence';
+import { endedByStall } from '../chat/interrupted-answer';
 import { NO_PRE_SEARCH, buildWebSearchContext } from '../tools/web-search/build-search-context';
 import { createTurnSearchCounter, createTurnSourceEmitter, parseUserLocation } from './ws-chat-sources';
 import { createServedModelEmitter, getInFlightStreamRegistry, resolveStreamKey } from './ws-stream-registry';
@@ -509,8 +510,9 @@ export async function handleChatMessage(
         // 히스토리에 저장 — 사용자가 본 내용이 새로고침으로 소실되는 단절을 막는다.
         // saveHistory=false(프라이버시)는 기존 정책대로 미저장. 신규 세션 첫 턴은
         // 기존 보존 정책상 제외(조기 session_created 의 id 로 넓히지 않는다 — validSessionId 는 입력 세션만).
+        // 모델이 조용해 끊긴 턴은 request-handler 가 "중단됨" 으로 저장했다(chat/interrupted-answer) — 또 남기지 않는다.
         // 저장 본문은 화면에 나간 글만 — 아티팩트 태그 원문을 걷어 낸다(partialAnswerToSave). 남는 글이 없으면 저장하지 않는다.
-        const partialToSave = partialAssistantResponse.length > 0
+        const partialToSave = partialAssistantResponse.length > 0 && !endedByStall(error)
             ? partialAnswerToSave(partialAssistantResponse, getLocalizedTemplate(WS_ERROR_MESSAGES, userLang).partialInterrupted)
             : null;
         if (partialToSave && validSessionId && msg.saveHistory !== false) {
