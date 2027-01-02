@@ -481,7 +481,8 @@ export class ToolRouter implements ExternalToolDispatch {
                     if (result?.isError && !opts?.signal?.aborted && isConnectionDeathError(resultText(result))) {
                         logger.warn(`사용자 MCP 연결 끊김 — 재기동 후 재시도: ${name}`);
                         await pool.remove(userId, target.entry.serverId, target.client);
-                        await this.ensureUserPool(userId, 'tool-retry', since, opts?.signal);
+                        // 부르는 사이 사용자가 해제했으면 다시 띄우지 않는다 — 그 뒤에 스스로 다시 연결해 둔 것이 있을 때만 쓴다
+                        if (releaseClock.isCurrent(target.entry.serverId, since)) await this.ensureUserPool(userId, 'tool-retry', since, opts?.signal);
                         const retry = findTarget();
                         if (retry && (bind || retry.entry.serverId === target.entry.serverId)) result = await callTarget(retry);
                     }
