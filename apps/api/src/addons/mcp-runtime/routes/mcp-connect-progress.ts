@@ -5,14 +5,17 @@
  */
 import type { Response } from 'express';
 import { MCP_CONNECT_REQUEST_WAIT_MS } from '../../../config/timeouts';
-import type { MCPConnectionStatus } from '../../../tool-contract/types';
 import { notFound, success } from '../../../utils/api-response';
 import { createLogger } from '../../../utils/logger';
 import { getUnifiedMCPClient } from '../index';
 import { getLifecycleSupervisor } from '../lifecycle-supervisor';
+import type { MCPServerRegistry } from '../server-registry';
 import { settledWithin, type ServerStarting } from '../server-starting';
 
 const logger = createLogger('McpConnectProgress');
+
+/** registry 가 알려 주는 연결 상태 */
+type MCPConnectionStatus = NonNullable<ReturnType<MCPServerRegistry['getServerStatus']>>;
 
 interface ServerRef {
     id: string;
