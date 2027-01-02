@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectFeatures, requireRelated, assertExecuted, suiteTimes } from '../../scripts/ci/feature-checks.mjs';
+import { selectFeatures, requireRelated, assertExecuted, mergeReports, suiteTimes } from '../../scripts/ci/feature-checks.mjs';
 
 test('API sources require nonempty related Jest tests per changed source', () => {
   assert.deepEqual(selectFeatures(['apps/api/src/llm/client.ts']).api, ['apps/api/src/llm/client.ts']);
@@ -163,7 +163,7 @@ test('host setup runs the fixed portable fixtures on Linux and does not claim th
   const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
   const { readFileSync } = await import('node:fs');
   const { root, log } = await fakeHostRoot(t);
-  const report = runFeatures(['scripts/setup/mac-host-repair.sh'], { cwd: root, platform: 'linux', stdio: 'ignore', env: childEnv });
+  const report = await runFeatures(['scripts/setup/mac-host-repair.sh'], { cwd: root, platform: 'linux', stdio: 'ignore', env: childEnv });
   assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), HOST_PORTABLE_FIXTURES);
   assert.deepEqual(report.hostSetup, { platform: 'linux', executed: HOST_PORTABLE_FIXTURES, delegatedToMacJob: HOST_MAC_FIXTURES });
 });
@@ -172,7 +172,7 @@ test('host setup on macOS also runs the Colima guard, host repair and PM2 boot s
   const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
   const { readFileSync } = await import('node:fs');
   const { root, log } = await fakeHostRoot(t);
-  const report = runFeatures(['scripts/setup/colima-boot-guard.cjs'], { cwd: root, platform: 'darwin', stdio: 'ignore', env: childEnv });
+  const report = await runFeatures(['scripts/setup/colima-boot-guard.cjs'], { cwd: root, platform: 'darwin', stdio: 'ignore', env: childEnv });
   assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), HOST_FIXTURES);
   assert.deepEqual(report.hostSetup, { platform: 'darwin', executed: HOST_FIXTURES, delegatedToMacJob: [] });
 });
@@ -182,18 +182,18 @@ test('host setup fails when a fixed fixture fails or is missing (even suites del
   const { rmSync, existsSync } = await import('node:fs');
   const { join } = await import('node:path');
   const failing = await fakeHostRoot(t, { failing: 'scripts/setup/mac-toolchain.test.sh' });
-  assert.throws(() => runFeatures(['scripts/setup/mac/30-toolchain.sh'], { cwd: failing.root, platform: 'linux', stdio: 'ignore', env: childEnv }), /failed \(1\)/);
+  await assert.rejects(runFeatures(['scripts/setup/mac/30-toolchain.sh'], { cwd: failing.root, platform: 'linux', stdio: 'ignore', env: childEnv }), /failed \(1\)/);
   const nodeFailing = await fakeHostRoot(t, { failing: 'scripts/ci/docker-config-reconcile.test.mjs' });
-  assert.throws(() => runFeatures(['scripts/setup/mac/30-toolchain.sh'], { cwd: nodeFailing.root, platform: 'linux', stdio: 'ignore', env: childEnv }), /failed/);
+  await assert.rejects(runFeatures(['scripts/setup/mac/30-toolchain.sh'], { cwd: nodeFailing.root, platform: 'linux', stdio: 'ignore', env: childEnv }), /failed/);
   const missing = await fakeHostRoot(t);
   rmSync(join(missing.root, 'scripts/setup/mac-pm2-boot.test.sh'));
-  assert.throws(() => runFeatures(['scripts/setup/pm2-boot-guard.sh'], { cwd: missing.root, platform: 'linux', stdio: 'ignore', env: childEnv }), /Missing required host setup test: scripts\/setup\/mac-pm2-boot.test.sh/);
+  await assert.rejects(runFeatures(['scripts/setup/pm2-boot-guard.sh'], { cwd: missing.root, platform: 'linux', stdio: 'ignore', env: childEnv }), /Missing required host setup test: scripts\/setup\/mac-pm2-boot.test.sh/);
   assert.equal(existsSync(missing.log), false, 'nothing runs before all fixed fixtures are present');
 });
 
 test('without host setup changes the report carries no host setup payload', async () => {
   const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
-  assert.equal('hostSetup' in runFeatures(['README.md'], { stdio: 'ignore', env: childEnv }), false);
+  assert.equal('hostSetup' in await runFeatures(['README.md'], { stdio: 'ignore', env: childEnv }), false);
 });
 
 // Root reproducer: the exact changed files of CI 39509448977 (origin/main..origin/dev at 2c43f122), which failed as unmapped.
@@ -383,7 +383,7 @@ test('selectRelatedTests excuses only unimported type-only API sources and still
   // Run mode (`<sha>` / `--files`): a stand-in Jest finds nothing related, so nothing runs and no "No executed related tests".
   mkdirSync(join(root, 'node_modules/jest/bin'), { recursive: true });
   writeFileSync(join(root, 'node_modules/jest/bin/jest.js'), "if (!process.argv.includes('--listTests')) process.exit(1);\nconsole.log('[]');\n");
-  const report = runFeatures([typesOnly], { cwd: root, stdio: 'ignore', env: childEnv, log: () => {} });
+  const report = await runFeatures([typesOnly], { cwd: root, stdio: 'ignore', env: childEnv, log: () => {} });
   assert.deepEqual(report.relatedTests, []);
   assert.deepEqual(report.typeOnly, [typesOnly]);
   // Only what ran is timed.
@@ -398,33 +398,74 @@ test('the report says how the selected Jest files spent their time', () => {
   assert.deepEqual([count, seconds, longest.length, longest[0]], [12, 51, 10, { file: 'c.test.ts', seconds: 30 }]);
 });
 
-// In band, 1000+ suites pile up in one heap until it runs out (2026-12-01); more workers would share the one test database.
-test('related Jest tests run serially in one worker that the memory limit replaces', async () => {
-  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } = await import('node:fs');
+// A stand-in Jest: lists `listed`, and in run mode appends its arguments to ran.json and reports the files it was given.
+async function fakeJest(listed, body = '') {
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { tmpdir } = await import('node:os');
-  const { createRequire } = await import('node:module');
-  const { fileURLToPath } = await import('node:url');
-  const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
-  const repo = fileURLToPath(new URL('../../', import.meta.url));
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'omk-feature-worker-')));
-  try {
-    const source = 'apps/api/src/a.ts', related = join(root, 'apps/api/src/a.test.ts'), ran = join(root, 'ran.json');
-    mkdirSync(join(root, 'apps/api/src'), { recursive: true });
-    mkdirSync(join(root, 'node_modules/jest/bin'), { recursive: true });
-    writeFileSync(join(root, source), 'export const a = 1;\n');
-    writeFileSync(join(root, 'node_modules/jest/bin/jest.js'), `const fs = require('node:fs'); const args = process.argv.slice(2); const related = ${JSON.stringify(related)};
-if (args.includes('--listTests')) { console.log(JSON.stringify([related])); process.exit(0); }
-fs.writeFileSync(${JSON.stringify(ran)}, JSON.stringify(args));
-fs.writeFileSync(args[args.indexOf('--outputFile') + 1], JSON.stringify({ testResults: [{ name: related, assertionResults: [{ status: 'passed' }] }] }));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'omk-feature-jest-groups-'))), ran = join(root, 'ran.txt');
+  const paths = listed.map(name => join(root, 'apps/api/src', name));
+  mkdirSync(join(root, 'apps/api/src'), { recursive: true });
+  mkdirSync(join(root, 'node_modules/jest/bin'), { recursive: true });
+  writeFileSync(join(root, 'apps/api/src/a.ts'), 'export const a = 1;\n');
+  writeFileSync(join(root, 'node_modules/jest/bin/jest.js'), `const fs = require('node:fs'); const args = process.argv.slice(2);
+if (args.includes('--listTests')) { console.log(${JSON.stringify(JSON.stringify(paths))}); process.exit(0); }
+const files = args.slice(args.indexOf('--runTestsByPath') + 1), database = process.env.TEST_DATABASE_URL;
+fs.appendFileSync(${JSON.stringify(ran)}, JSON.stringify({ args, files, database }) + '\\n');
+let testResults = files.map(name => ({ name, startTime: 0, endTime: 1000, assertionResults: [{ status: 'passed' }] }));
+${body}
+fs.writeFileSync(args[args.indexOf('--outputFile') + 1], JSON.stringify({ testResults }));
 `);
-    runFeatures([source], { cwd: root, stdio: 'ignore', env: childEnv, log: () => {} });
-    const args = JSON.parse(readFileSync(ran, 'utf8'));
-    assert.equal(args.includes('--maxWorkers=1'), true);
-    assert.equal(args.includes('--runInBand') || args.includes('-i'), false);
-    assert.equal(args.at(-1), related);
-  } finally { rmSync(root, { recursive: true, force: true }); }
-  assert.ok(createRequire(import.meta.url)(join(repo, 'apps/api/jest.config.js')).workerIdleMemoryLimit);
+  const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
+  return { root, paths, run: () => runFeatures(['apps/api/src/a.ts'], { cwd: root, stdio: 'ignore', env: { ...childEnv, TEST_DATABASE_URL: 'postgresql://test' }, log: () => {} }), ran: () => readFileSync(ran, 'utf8').trim().split('\n').map(line => JSON.parse(line)) };
+}
+
+// In band, 1000+ suites pile up in one heap until it runs out (2026-12-01); more workers would share the one test database.
+test('database tests run one at a time on the test database, the others beside them without it', async () => {
+  const { rmSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const jest = await fakeJest(['a.test.ts', 'b.db.test.ts', 'c.test.ts']);
+  try {
+    const report = await jest.run();
+    const [db, unit] = jest.ran().sort((x, y) => x.files.length - y.files.length);
+    assert.deepEqual([db.files, unit.files], [[jest.paths[1]], [jest.paths[0], jest.paths[2]]]);
+    assert.deepEqual([db.database, unit.database], ['postgresql://test', undefined]);
+    assert.equal(db.args.includes('--maxWorkers=1'), true);
+    for (const { args } of [db, unit]) assert.equal(args.includes('--runInBand') || args.includes('-i'), false);
+    assert.equal(report.jestSuites.count, 3);
+    assert.deepEqual(Object.keys(report.phases).sort(), ['jest', 'jest-db', 'select']);
+  } finally { rmSync(jest.root, { recursive: true, force: true }); }
+  const config = createRequire(import.meta.url)(fileURLToPath(new URL('../../apps/api/jest.config.js', import.meta.url)));
+  assert.ok(config.workerIdleMemoryLimit);
+  assert.ok(config.maxWorkers > 1);
+});
+
+test('either Jest group fails the run, after both ended', async () => {
+  const { rmSync } = await import('node:fs');
+  for (const [failing, other] of [['b.db.test.ts', 'a.test.ts'], ['a.test.ts', 'b.db.test.ts']]) {
+    // The other group is slower and still runs to its end.
+    const jest = await fakeJest(['a.test.ts', 'b.db.test.ts'], `if (files[0].endsWith(${JSON.stringify(`/${failing}`)})) process.exit(1);
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); fs.writeFileSync(${JSON.stringify('ended')}, files[0]);`);
+    try {
+      await assert.rejects(jest.run(), /failed \(1\)/);
+      const { readFileSync } = await import('node:fs');
+      assert.match(readFileSync(`${jest.root}/ended`, 'utf8'), new RegExp(`/${other.replaceAll('.', '\\.')}$`));
+    } finally { rmSync(jest.root, { recursive: true, force: true }); }
+  }
+});
+
+test('a selected file that a Jest group did not report, or an unexecuted source, fails the run', async () => {
+  const { rmSync } = await import('node:fs');
+  const dropped = await fakeJest(['a.test.ts', 'b.db.test.ts', 'c.test.ts'], "testResults = testResults.filter(result => !result.name.endsWith('/c.test.ts'));");
+  const skipped = await fakeJest(['a.test.ts', 'b.db.test.ts'], "for (const result of testResults) result.assertionResults = [{ status: 'pending' }];");
+  try {
+    await assert.rejects(dropped.run(), /do not add up to the selection: 3 selected, 2 reported, 1 missing .*c\.test\.ts/);
+    await assert.rejects(skipped.run(), /No executed related tests for apps\/api\/src\/a\.ts/);
+  } finally { for (const { root } of [dropped, skipped]) rmSync(root, { recursive: true, force: true }); }
+  const report = name => ({ testResults: [{ name }] });
+  assert.throws(() => mergeReports([report('/a'), report('/a')], new Set(['/a'])), /do not add up/);
+  assert.throws(() => mergeReports([report('/a'), report('/b')], new Set(['/a'])), /do not add up/);
 });
 
 // Same exemption against a real Jest graph: the broad `--testMatch` importer discovery (not a stub) decides it.
@@ -607,7 +648,7 @@ test('iOS scripts on Linux run nothing and delegate the TestFlight fixture and t
   const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
   const { existsSync } = await import('node:fs');
   const { root, log } = await fakeIosRoot(t);
-  const report = runFeatures(['apps/ios/scripts/archive-testflight.sh'], { cwd: root, platform: 'linux', stdio: 'ignore', env: childEnv });
+  const report = await runFeatures(['apps/ios/scripts/archive-testflight.sh'], { cwd: root, platform: 'linux', stdio: 'ignore', env: childEnv });
   assert.equal(existsSync(log), false);
   assert.deepEqual(report.iosScripts, { platform: 'linux', executed: [], delegatedToMacJob: [IOS_TESTFLIGHT_FIXTURE, IOS_CODEGEN_SCRIPT] });
 });
@@ -616,7 +657,7 @@ test('iOS scripts on macOS run the TestFlight fixture but never claim the codege
   const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
   const { readFileSync } = await import('node:fs');
   const { root, log } = await fakeIosRoot(t);
-  const report = runFeatures([IOS_CODEGEN_SCRIPT], { cwd: root, platform: 'darwin', stdio: 'ignore', env: childEnv });
+  const report = await runFeatures([IOS_CODEGEN_SCRIPT], { cwd: root, platform: 'darwin', stdio: 'ignore', env: childEnv });
   assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [IOS_TESTFLIGHT_FIXTURE]);
   assert.deepEqual(report.iosScripts, { platform: 'darwin', executed: [IOS_TESTFLIGHT_FIXTURE], delegatedToMacJob: [IOS_CODEGEN_SCRIPT] });
 });
@@ -626,11 +667,11 @@ test('iOS scripts fail when the TestFlight fixture fails on macOS or a required 
   const { existsSync } = await import('node:fs');
   const files = ['apps/ios/scripts/archive-testflight.sh'];
   const failing = await fakeIosRoot(t, { failing: IOS_TESTFLIGHT_FIXTURE });
-  assert.throws(() => runFeatures(files, { cwd: failing.root, platform: 'darwin', stdio: 'ignore', env: childEnv }), /failed \(1\)/);
+  await assert.rejects(runFeatures(files, { cwd: failing.root, platform: 'darwin', stdio: 'ignore', env: childEnv }), /failed \(1\)/);
   for (const missing of [IOS_TESTFLIGHT_FIXTURE, IOS_CODEGEN_SCRIPT]) {
     for (const platform of ['linux', 'darwin']) {
       const fake = await fakeIosRoot(t, { missing });
-      assert.throws(() => runFeatures(files, { cwd: fake.root, platform, stdio: 'ignore', env: childEnv }), new RegExp(`Missing required iOS script check: ${missing.replaceAll('.', '\\.')}`), `${missing} on ${platform}`);
+      await assert.rejects(runFeatures(files, { cwd: fake.root, platform, stdio: 'ignore', env: childEnv }), new RegExp(`Missing required iOS script check: ${missing.replaceAll('.', '\\.')}`), `${missing} on ${platform}`);
       assert.equal(existsSync(fake.log), false, 'nothing runs before all checks are present');
     }
   }

@@ -4,12 +4,14 @@
 import { readFileSync, existsSync, readdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, relative } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { isDeletedE2E, selectE2E } from './feature-checks-e2e.mjs';
 import { isEntrypoint } from './entrypoint.mjs';
 import { phaseTimer } from './phase-timer.mjs';
+import { DB_TEST_PATH_PATTERN } from './run-db-tests.mjs';
 import { roleOf as ring0Role } from './rsi-ring0.mjs';
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const manifest = JSON.parse(readFileSync(new URL('./feature-checks.manifest.json', import.meta.url)));
@@ -187,52 +189,88 @@ export function suiteTimes(report, root = repoRoot) {
   const suites = report.testResults.map(({ name, startTime, endTime }) => ({ file: relative(root, name), seconds: Math.round((endTime - startTime) / 100) / 10 })).sort((a, b) => b.seconds - a.seconds);
   return { count: suites.length, seconds: Math.round(suites.reduce((sum, suite) => sum + suite.seconds, 0)), longest: suites.slice(0, 10) };
 }
-export function runFeatures(files, options = {}) {
+// The same as execute(), without blocking the commands that run beside it.
+async function start(command, args, options = {}) {
+  const child = spawn(command, args, { cwd: repoRoot, stdio: 'inherit', ...options });
+  const [code] = await once(child, 'exit');
+  if (code !== 0) throw new Error(`${command} failed (${code})`);
+}
+// Waits for every one to end, then fails with all that failed: no process is left running, and no failure is hidden.
+async function all(promises) {
+  const failures = (await Promise.allSettled(promises)).filter(result => result.status === 'rejected').map(result => result.reason);
+  if (failures.length) throw failures.length === 1 ? failures[0] : new Error(failures.map(error => error.message).join('; '));
+}
+// One report from the Jest groups. Every selected file must be in exactly one of them.
+export function mergeReports(reports, tests) {
+  const testResults = reports.flatMap(report => report.testResults);
+  const seen = new Set(testResults.map(result => result.name));
+  const missing = [...tests].filter(test => !seen.has(test));
+  if (missing.length || seen.size !== testResults.length || seen.size !== tests.size) throw new Error(`Jest groups do not add up to the selection: ${tests.size} selected, ${testResults.length} reported, ${missing.length} missing (${missing.slice(0, 3).join(', ')})`);
+  return { testResults };
+}
+const DB_TEST_RE = new RegExp(DB_TEST_PATH_PATTERN);
+// The *.db.test.ts files share one test database, so they run one at a time. The others run beside them as in CI Gate 1:
+// without TEST_DATABASE_URL (pg refuses to connect) and with the worker count of jest.config.js.
+// Workers, not in band: jest.config's workerIdleMemoryLimit replaces them, while in band the memory of 1000+ suites
+// piles up in one process until the heap limit kills it.
+export function jestGroups(tests, env) {
+  const withoutDatabase = { ...env };
+  delete withoutDatabase.TEST_DATABASE_URL;
+  return [
+    { name: 'jest-db', tests: [...tests].filter(test => DB_TEST_RE.test(test)), args: ['--maxWorkers=1'], env },
+    { name: 'jest', tests: [...tests].filter(test => !DB_TEST_RE.test(test)), args: [], env: withoutDatabase },
+  ].filter(group => group.tests.length);
+}
+export async function runFeatures(files, options = {}) {
   const root = options.cwd || repoRoot;
-  const run = (command, args, config = {}) => execute(command, args, { cwd: root, env: options.env || process.env, ...(options.stdio ? { stdio: options.stdio } : {}), ...config });
+  const env = options.env || process.env;
+  const run = (command, args, config = {}) => start(command, args, { cwd: root, env, ...(options.stdio ? { stdio: options.stdio } : {}), ...config });
   const phases = phaseTimer();
   phases.start('select');
   const { selection, related, tests, typeOnly } = selectRelatedTests(files, { cwd: root, env: options.env, log: options.log });
   let notExecuted = [], jestSuites;
+  phases.end();
   if (tests.size) {
-    phases.start('jest');
     const temporary = mkdtempSync(resolve(tmpdir(), 'omk-feature-jest-'));
     try {
-      const report = resolve(temporary, 'report.json');
-      // Serial (the files share one test database), but in a worker that jest.config's workerIdleMemoryLimit replaces:
-      // in band, the memory of 1000+ suites piles up in one process until the heap limit kills it.
-      run(process.execPath, [resolve(root, 'node_modules/jest/bin/jest.js'), '--config', 'apps/api/jest.config.js', '--maxWorkers=1', '--json', '--outputFile', report, '--runTestsByPath', ...tests]);
-      const results = JSON.parse(readFileSync(report));
+      const groups = jestGroups(tests, env).map(group => ({ ...group, report: resolve(temporary, `${group.name}.json`) }));
+      await all(groups.map(async group => {
+        const timer = phaseTimer({ seconds: phases.seconds });
+        timer.start(group.name);
+        try { await run(process.execPath, [resolve(root, 'node_modules/jest/bin/jest.js'), '--config', 'apps/api/jest.config.js', ...group.args, '--json', '--outputFile', group.report, '--runTestsByPath', ...group.tests], { env: group.env }); }
+        finally { timer.end(); }
+      }));
+      const results = mergeReports(groups.map(group => JSON.parse(readFileSync(group.report))), tests);
       notExecuted = assertExecuted(related, results);
       jestSuites = suiteTimes(results, root);
       for (const { file, reason } of notExecuted) (options.log || console.error)(`Local-only test NOT run here (${reason}): ${file}`);
     } finally { rmSync(temporary, { recursive: true, force: true }); }
   }
-  if (selection.web) { phases.start('web'); run('npm', ['run', 'test:web']); }
+  if (selection.web) { phases.start('web'); await run('npm', ['run', 'test:web']); }
   if (selection.releasePr) {
     phases.start('release-pr');
     const runtime = 'scripts/pipeline/release-please';
-    run('npm', ['ci', '--prefix', runtime, '--ignore-scripts', '--no-audit', '--no-fund']);
-    run(process.execPath, ['--test', `${runtime}/release-pr.contract.test.mjs`]);
+    await run('npm', ['ci', '--prefix', runtime, '--ignore-scripts', '--no-audit', '--no-fund']);
+    await run(process.execPath, ['--test', `${runtime}/release-pr.contract.test.mjs`]);
   }
   if (selection.pipeline) {
     phases.start('pipeline');
     const files = readdirSync(resolve(root, 'tests/pipeline')).filter(f => f.endsWith('.test.mjs'));
     if (!files.length) throw new Error('Empty required pipeline test suite');
     const additional = ['scripts/ci', 'scripts/pipeline', 'scripts/vllm'].flatMap(dir => readdirSync(resolve(root, dir)).filter(f => f.endsWith('.test.mjs')).map(f => `${dir}/${f}`));
-    run(process.execPath, ['--test', ...files.map(f => `tests/pipeline/${f}`), ...additional]);
+    await run(process.execPath, ['--test', ...files.map(f => `tests/pipeline/${f}`), ...additional]);
     phases.start('environment');
-    for (const script of environmentTests(root)) run('bash', [script]);
+    for (const script of environmentTests(root)) await run('bash', [script]);
   }
-  if (selection.infra) { phases.start('infra'); run('npm', ['run', 'test:infra']); }
-  if (selection.bridge) { phases.start('bridge'); run('npm', ['test', '--workspace=@openmake/local-bridge-core']); }
+  if (selection.infra) { phases.start('infra'); await run('npm', ['run', 'test:infra']); }
+  if (selection.bridge) { phases.start('bridge'); await run('npm', ['test', '--workspace=@openmake/local-bridge-core']); }
   // apps/discord-bot is its own workspace (node --test, see its package.json), not part of the apps/api Jest project.
-  if (selection.discordBot) { phases.start('discord-bot'); run('npm', ['test', '--workspace=openmake-discord-bot']); }
+  if (selection.discordBot) { phases.start('discord-bot'); await run('npm', ['test', '--workspace=openmake-discord-bot']); }
   // The CLI workspace has no Jest project: its tsc build, then the fixtures that drive the built CLI.
   if (selection.cli) {
     phases.start('cli');
-    run('npm', ['run', 'build', '--workspace=@openmake/cli']);
-    run(process.execPath, ['--test', ...readdirSync(resolve(root, 'apps/cli/test')).filter(f => f.endsWith('.test.mjs')).map(f => `apps/cli/test/${f}`)]);
+    await run('npm', ['run', 'build', '--workspace=@openmake/cli']);
+    await run(process.execPath, ['--test', ...readdirSync(resolve(root, 'apps/cli/test')).filter(f => f.endsWith('.test.mjs')).map(f => `apps/cli/test/${f}`)]);
   }
   let hostSetup;
   if (selection.hostSetup) {
@@ -240,7 +278,7 @@ export function runFeatures(files, options = {}) {
     const { portable, macOnly } = hostSetupTests(root);
     const platform = options.platform || process.platform;
     const executed = platform === 'darwin' ? [...portable, ...macOnly] : portable;
-    for (const file of executed) run(...(file.endsWith('.mjs') ? [process.execPath, ['--test', file]] : ['bash', [file]]));
+    for (const file of executed) await run(...(file.endsWith('.mjs') ? [process.execPath, ['--test', file]] : ['bash', [file]]));
     hostSetup = { platform, executed, delegatedToMacJob: platform === 'darwin' ? [] : macOnly };
   }
   let iosScripts;
@@ -249,7 +287,7 @@ export function runFeatures(files, options = {}) {
     const { macOnly, macJobOnly } = iosScriptTests(root);
     const platform = options.platform || process.platform;
     const executed = platform === 'darwin' ? macOnly : [];
-    for (const file of executed) run('bash', [file]);
+    for (const file of executed) await run('bash', [file]);
     iosScripts = { platform, executed, delegatedToMacJob: [...(platform === 'darwin' ? [] : macOnly), ...macJobOnly] };
   }
   phases.end();
@@ -273,7 +311,7 @@ if (isMain && process.argv[2] === '--select-only') {
       if (!/^[0-9a-f]{40}$/.test(sha) || head !== sha || !Array.isArray(input.files) || input.files.some(file => typeof file !== 'string')) throw new Error('Invalid tested SHA or feature input');
       change = { files: input.files };
     } else { sha = process.argv[2]; change = changedFiles(sha); }
-    const report = { sha, ...change, ...runFeatures(change.files) };
+    const report = { sha, ...change, ...await runFeatures(change.files) };
     if (process.argv[4] === '--report') writeFileSync(process.argv[5], JSON.stringify(report, null, 2) + '\n');
     console.log(JSON.stringify(report, null, 2));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
