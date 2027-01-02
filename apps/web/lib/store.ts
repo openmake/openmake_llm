@@ -14,6 +14,7 @@ import { enqueueFollowup, removeFollowup, type QueuedFollowup } from "./followup
 import { startToolCall, finishToolCall, settleToolCalls, type ToolCallView, type ToolCallSummary } from "./tool-calls";
 import { uuid } from "./local-id";
 import type { AccountProtectionNotice } from "./account-protection-notice";
+import type { Making } from "./turn-summary";
 
 /**
  * 채팅 메시지 (기존 state.js chatHistory 항목 대응).
@@ -291,6 +292,8 @@ interface AppState {
   pendingServedModel: string | null;
   /** 현재 실행 중인 MCP/내장 도구명 (ws mcp_tool_start→표시, mcp_tool_result/done→clear). */
   activeTool: string | null;
+  /** 보이는 글 없이 만드는 중인 것(system_event generation_progress) — 글·생각·도구·아티팩트가 오거나 턴이 시작·종료되면 비운다 */
+  preparing: Making | null;
   /**
    * 재생성 요청 — MessageList(소켓 미보유)가 등록하고 Composer(단일 소켓 보유)가 처리.
    * fromIndex 이후 히스토리를 잘라낸 뒤 content/images 를 재전송한다.
@@ -438,6 +441,7 @@ interface AppState {
   /** orchestrator_task 이벤트 — 같은 id 의 작업 상태를 갱신(plan 을 못 받았으면 추가). */
   updateOrchestratorTask: (task: OrchestratorTaskInfo) => void;
   setActiveTool: (t: string | null) => void;
+  setPreparing: (making: Making) => void;
   /** 대기열에 넣는다 — 빈 메시지·상한 초과면 false */
   enqueueFollowup: (text: string) => boolean;
   removeFollowup: (id: string) => void;
@@ -572,6 +576,7 @@ export const useAppStore = create<AppState>()(
   orchestratorProgress: null,
   pendingServedModel: null,
   activeTool: null,
+  preparing: null,
   resendRequest: null,
   chatReroute: null,
   followupQueue: [],
@@ -682,7 +687,7 @@ export const useAppStore = create<AppState>()(
       } else {
         hist.push(newStreamingAssistant(s, { content: token }));
       }
-      return { chatHistory: hist, pendingServedModel: null };
+      return { chatHistory: hist, pendingServedModel: null, preparing: null };
     }),
   resumeAssistant: (content, reasoning) =>
     set((s) => {
@@ -698,7 +703,7 @@ export const useAppStore = create<AppState>()(
       } else {
         hist.push(newStreamingAssistant(s, { content, ...(reasoning ? { reasoning } : {}) }));
       }
-      return { chatHistory: hist, isGenerating: true, pendingServedModel: null, ...resumeInterruptedArtifacts(s) };
+      return { chatHistory: hist, isGenerating: true, pendingServedModel: null, preparing: null, ...resumeInterruptedArtifacts(s) };
     }),
   appendThinking: (token) =>
     set((s) => {
@@ -710,7 +715,7 @@ export const useAppStore = create<AppState>()(
         // thinking 은 보통 답변 토큰보다 먼저 도착 — assistant placeholder 를 생성해 누적
         hist.push(newStreamingAssistant(s, { content: "", reasoning: token }));
       }
-      return { chatHistory: hist, pendingServedModel: null };
+      return { chatHistory: hist, pendingServedModel: null, preparing: null };
     }),
   setMessageSources: (sources) =>
     set((s) => {
@@ -758,6 +763,7 @@ export const useAppStore = create<AppState>()(
       return {
         chatHistory: hist,
         isGenerating: v,
+        preparing: null,
         ...(v
           ? { turnStartedAt: Date.now(), interruptedArtifactIds: [], turnArtifactIds: [] }
           : { pendingServedModel: null, ...endTurnArtifacts(s, opts?.saved === true) }),
@@ -792,7 +798,8 @@ export const useAppStore = create<AppState>()(
           : [...cur.tasks, { ...task, ...startedAt() }];
       return { orchestratorProgress: { ...cur, tasks } };
     }),
-  setActiveTool: (t) => set({ activeTool: t }),
+  setActiveTool: (t) => set({ activeTool: t, preparing: null }),
+  setPreparing: (making) => set({ preparing: making }),
   enqueueFollowup: (text) => {
     const r = enqueueFollowup(get().followupQueue, text, uuid());
     if (r.accepted) set({ followupQueue: r.queue });
@@ -831,6 +838,7 @@ export const useAppStore = create<AppState>()(
       orchestratorProgress: null,
       pendingServedModel: null,
       activeTool: null,
+      preparing: null,
       resendRequest: null,
       chatReroute: null,
       followupQueue: [],
@@ -866,6 +874,7 @@ export const useAppStore = create<AppState>()(
         consumedModel = true;
       }
       return {
+        preparing: null,
         artifacts,
         chatHistory: hist,
         turnArtifactIds: s.turnArtifactIds.includes(meta.id) ? s.turnArtifactIds : [...s.turnArtifactIds, meta.id],
@@ -878,6 +887,7 @@ export const useAppStore = create<AppState>()(
     }),
   appendArtifactDelta: (id, delta) =>
     set((s) => ({
+      preparing: null,
       artifacts: s.artifacts.map((a) =>
         a.id === id ? { ...a, content: a.content + delta } : a,
       ),
