@@ -249,13 +249,14 @@ export class InstallService {
         return (await this.applyPlan({ userId: actor.userId, planId: id, activate: false })).result;
     }
 
-    async connections(stored: StoredInstallPlan): Promise<McpServerConnection[]> {
-        return describeServers(stored.userId, (stored.result?.mcpServers ?? []).map((s) => s.id));
+    /** role 은 보는 사람의 역할 — 전역 서버의 실패 원문은 관리자에게만 나간다 */
+    async connections(stored: StoredInstallPlan, role?: string): Promise<McpServerConnection[]> {
+        return describeServers(stored.userId, (stored.result?.mcpServers ?? []).map((s) => s.id), role);
     }
 
-    async reconnect(stored: StoredInstallPlan): Promise<McpServerConnection[]> {
+    async reconnect(stored: StoredInstallPlan, role?: string): Promise<McpServerConnection[]> {
         const states = await this.connections(stored);
         await connectServers(stored.userId, states.filter((s) => s.state === 'failed' || s.state === 'off').map((s) => s.id));
-        return this.connections(stored);
+        return this.connections(stored, role);
     }
 }

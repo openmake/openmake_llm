@@ -354,10 +354,10 @@ export class McpCatalogRepository {
     }
 
     /** 이 사용자가 소유한 서버만 — 설치 결과의 연결 상태 조회용 */
-    async getOwnedServers(userId: string, serverIds: readonly string[]): Promise<Array<{ id: string; name: string; status: string; enabled: boolean }>> {
+    async getOwnedServers(userId: string, serverIds: readonly string[]): Promise<Array<{ id: string; name: string; status: string; enabled: boolean; visibility: UserMcpServerRow['visibility'] }>> {
         if (serverIds.length === 0) return [];
-        const r = await this.pool.query<{ id: string; name: string; status: string; enabled: boolean }>(
-            `SELECT id, name, status, enabled FROM mcp_servers WHERE user_id = $1 AND id = ANY($2::text[]) ORDER BY name`, [userId, [...serverIds]],
+        const r = await this.pool.query<{ id: string; name: string; status: string; enabled: boolean; visibility: UserMcpServerRow['visibility'] }>(
+            `SELECT id, name, status, enabled, visibility FROM mcp_servers WHERE user_id = $1 AND id = ANY($2::text[]) ORDER BY name`, [userId, [...serverIds]],
         );
         return r.rows;
     }

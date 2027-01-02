@@ -17,6 +17,8 @@ import { MCP_SETTINGS_PATH } from '../../config/mcp-oauth';
 import { McpCatalogRepository } from './data/mcp-catalog-repository';
 import { McpServerNameRepository } from './data/mcp-server-name-repository';
 import { parseConnectError } from './connect-error';
+import { failureTextFor } from './connect-error-view';
+import { releaseClock } from './release-clock';
 import { getUnifiedMCPClient } from './index';
 import { getLifecycleSupervisor } from './lifecycle-supervisor';
 import { runWithElicitationContext } from './elicitation-bridge';
@@ -203,6 +205,7 @@ export const mcpToolRuntime: ToolRuntime = {
     async connectServers(userId: string, serverIds: readonly string[]): Promise<void> {
         const sv = getLifecycleSupervisor();
         if (!sv) return;
+        const since = releaseClock.now();
         // 꺼 둔 서버는 띄우지 않는다
         const own = await new McpCatalogRepository(getPool()).getOwnedServers(userId, serverIds);
         for (const { id } of own.filter((s) => s.status === 'active' && s.enabled)) {
@@ -210,13 +213,13 @@ export const mcpToolRuntime: ToolRuntime = {
             const attempt = Symbol(id);
             connecting.set(key, attempt);
             // 실패는 서버별 기록(mcp_server_instances)에 남고 describeServers 가 읽는다
-            void sv.spawnUserServer(userId, id)
+            void sv.spawnUserServer(userId, id, since)
                 .catch((e) => logger.warn(`connectServers: ${id} 연결 실패 — ${e instanceof Error ? e.message : String(e)}`))
                 .finally(() => { if (connecting.get(key) === attempt) connecting.delete(key); });
         }
     },
 
-    async describeServers(userId: string, serverIds: readonly string[]): Promise<McpServerConnection[]> {
+    async describeServers(userId: string, serverIds: readonly string[], role = 'user'): Promise<McpServerConnection[]> {
         const repo = new McpCatalogRepository(getPool());
         const own = await repo.getOwnedServers(userId, serverIds);
         const errors = await repo.getLatestConnectErrors(userId, own.map((s) => s.id));
@@ -229,9 +232,10 @@ export const mcpToolRuntime: ToolRuntime = {
             if (s.status !== 'active' || !s.enabled) return { ...base, state: 'disabled', managePath: MCP_SETTINGS_PATH };
             const failure = parseConnectError(errors.get(s.id)?.message);
             if (!failure) return { ...base, state: 'off' };
+            const text = failureTextFor({ id: userId, role }, { user_id: userId, visibility: s.visibility }, failure);
             return failure.code === 'auth_required'
                 ? { ...base, state: 'needs_sign_in', signInPath: `/api/mcp/servers/${encodeURIComponent(s.id)}/oauth/start` }
-                : { ...base, state: 'failed', errorCode: failure.code, error: failure.message };
+                : { ...base, state: 'failed', errorCode: failure.code, ...(text !== null && { error: text }) };
         });
     },
 

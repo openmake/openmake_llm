@@ -98,6 +98,7 @@ describe('설치 API', () => {
         const ok = await request(app()).post('/api/install/plans/p1/apply').send({ select: ['mcp:docs'], env: { 'mcp:docs': { KEY: ' v  v ' } } });
         expect(mockService.applyPlan).toHaveBeenCalledWith({ userId: 'u-1', planId: 'p1', select: ['mcp:docs'], env: { 'mcp:docs': { KEY: ' v  v ' } } });
         expect(ok.body.data.plan).toMatchObject({ id: 'p1', status: 'applied', connections: [{ id: 's1', state: 'connected', toolCount: 3 }] });
+        expect(mockService.connections).toHaveBeenLastCalledWith(expect.anything(), 'user'); // 실패 원문을 볼 수 있는지는 역할로 정한다
 
         mockService.applyPlan.mockRejectedValueOnce(new InstallInputMissingError([{ componentId: 'mcp:docs', key: 'KEY' }]));
         const missing = await request(app()).post('/api/install/plans/p1/apply').send({});

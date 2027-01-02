@@ -26,6 +26,7 @@ jest.mock('../external-client', () => ({
     }),
 }));
 
+import { releaseClock } from '../release-clock';
 import { MCPServerRegistry } from '../server-registry';
 import type { MCPServerConfig } from '../../../tool-contract/types';
 
@@ -99,7 +100,7 @@ it('해제 뒤의 새 연결은 앞의 것이 닫힌 다음 새 설정으로 뜬
 });
 
 it('설정을 읽는 동안 해제됐으면 그 설정으로 띄우지 않는다', async () => {
-    const since = registry.now();
+    const since = releaseClock.now();
     await registry.disconnectServer('g');
     await expect(registry.connectServer('g', config('old'), since)).rejects.toThrow('멈췄습니다');
     expect(clients).toHaveLength(0);
@@ -143,14 +144,14 @@ it('부팅 때 차례를 기다리는 동안 해제된 서버는 띄우지도 �
 });
 
 it('설정을 읽는 동안 모두 해제됐으면, 연결된 적 없는 서버도 띄우지 않는다', async () => {
-    const since = registry.now();
+    const since = releaseClock.now();
     await registry.disconnectAll();
     await expect(registry.connectServer('g', config(), since)).rejects.toThrow('멈췄습니다');
     expect(clients).toHaveLength(0);
 });
 
 it('해제 전에 읽은 설정의 연결은 그 뒤에 새로 맺은 연결을 닫지 않는다', async () => {
-    const since = registry.now();
+    const since = releaseClock.now();
     await registry.disconnectServer('g');
     const fresh = registry.connectServer('g', config('new')); await until(() => clients.length === 1); clients[0].finish(); await fresh;
     await expect(registry.connectServer('g', config('old'), since)).rejects.toThrow('멈췄습니다');

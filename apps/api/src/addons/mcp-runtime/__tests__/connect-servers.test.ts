@@ -11,7 +11,7 @@ jest.mock('../lifecycle-supervisor', () => ({
 }));
 jest.mock('../index', () => ({ getUnifiedMCPClient: () => ({}) }));
 jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({}) }));
-const mockOwned: Array<{ id: string; name: string; status: string; enabled: boolean }> = [];
+const mockOwned: Array<{ id: string; name: string; status: string; enabled: boolean; visibility: string }> = [];
 const mockErrors = new Map<string, { message: string }>();
 jest.mock('../data/mcp-catalog-repository', () => ({
     McpCatalogRepository: jest.fn(() => ({
@@ -22,7 +22,7 @@ jest.mock('../data/mcp-catalog-repository', () => ({
 
 import { mcpToolRuntime } from '../runtime';
 
-const server = (id: string, over: Partial<typeof mockOwned[number]> = {}) => ({ id, name: id, status: 'active', enabled: true, ...over });
+const server = (id: string, over: Partial<typeof mockOwned[number]> = {}) => ({ id, name: id, status: 'active', enabled: true, visibility: 'user_private', ...over });
 const state = async (id: string) => (await mcpToolRuntime.describeServers!('u1', [id]))[0]?.state;
 const settled = () => new Promise((r) => setImmediate(r));
 
@@ -38,7 +38,7 @@ it('켜 둔 자기 서버만 띄운다', async () => {
     spawnUserServer.mockResolvedValue(undefined);
     mockOwned.push(server('on'), server('off', { enabled: false }), server('draft', { status: 'draft' }));
     await mcpToolRuntime.connectServers!('u1', ['on', 'off', 'draft', 'not-mine']);
-    expect(spawnUserServer.mock.calls).toEqual([['u1', 'on']]);
+    expect(spawnUserServer.mock.calls).toEqual([['u1', 'on', expect.any(Number)]]);
 });
 
 it('꺼 둔 서버는 켜는 화면을 알리고, 켜 두었는데 쉬는 서버와 구분한다', async () => {
@@ -83,4 +83,14 @@ it('supervisor 가 아직 없으면(부팅 직후) 조용히 지나간다', asyn
     supervisorPresent = false;
     await expect(mcpToolRuntime.connectServers!('u1', ['s'])).resolves.toBeUndefined();
     expect(spawnUserServer).not.toHaveBeenCalled();
+});
+
+it('설치 계획의 실패 글 — 사용자 서버는 소유자에게, 전역 서버는 관리자에게만 준다', async () => {
+    mockOwned.push(server('mine'), server('shared', { visibility: 'global' }));
+    for (const id of ['mine', 'shared']) mockErrors.set(id, { message: `[process_exited] stderr of ${id}` });
+    const errorsFor = async (role?: string) => (await mcpToolRuntime.describeServers!('u1', ['mine', 'shared'], role)).map((s) => [s.errorCode, s.error]);
+    const mine = ['process_exited', 'stderr of mine'];
+    expect(await errorsFor()).toEqual([mine, ['process_exited', undefined]]);
+    expect(await errorsFor('user')).toEqual([mine, ['process_exited', undefined]]);
+    expect(await errorsFor('admin')).toEqual([mine, ['process_exited', 'stderr of shared']]);
 });

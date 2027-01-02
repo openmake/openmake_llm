@@ -165,8 +165,7 @@ describe('MCPLifecycleSupervisor', () => {
             const userPool = new UserMCPPool();
             const repo = mkRepo();
             let loaded!: () => void;
-            repo.getServerById.mockImplementationOnce(async (id: string) => mkRow({ id }))
-                .mockImplementation((id: string) => new Promise((resolve) => { loaded = () => resolve(mkRow({ id })); }));
+            repo.getServerById.mockImplementation((id: string) => new Promise((resolve) => { loaded = () => resolve(mkRow({ id })); }));
             const { factory } = mkSlowFactory();
             const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
 

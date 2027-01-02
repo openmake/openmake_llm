@@ -47,6 +47,7 @@ import { isControlEnvKey } from '../data/mcp-catalog-input';
 import { McpOAuthRepository } from '../data/mcp-oauth-repository';
 import { canViewServer, canDeleteServer, canStartStopServer, canUpdateServerEnv } from './mcp-visibility';
 import { connectGlobalServer } from './mcp-global-connect';
+import { releaseClock } from '../release-clock';
 import { failureTextFor } from '../connect-error-view';
 import { answerConnect, connectionBody, startingOf } from './mcp-connect-progress';
 import { assertNetworkPermitted } from '../server-network';
@@ -216,15 +217,15 @@ export const mcpRouter = Router();
       // 유저 소유 서버는 유저풀에 spawn 된 클라이언트(샌드박스 컨테이너)도 함께 정리 —
       // registry.unregisterServer 는 전역 connections 만 해제하므로, 누락 시 삭제된 서버의
       // 컨테이너가 좀비로 남아 채팅이 구 자격증명(stale env)으로 계속 도구를 호출한다.
-      if (server.user_id) {
-          const supervisor = getLifecycleSupervisor();
-          if (supervisor) {
-              await supervisor.killUserServer(String(server.user_id), id).catch((e: unknown) =>
-                  logger.warn(`서버 삭제 시 유저풀 정리 실패(삭제는 계속): ${id}: ${e instanceof Error ? e.message : String(e)}`));
-          }
-      }
+      const closeOwned = async (): Promise<void> => {
+          if (!server.user_id) return;
+          await getLifecycleSupervisor()?.killUserServer(String(server.user_id), id).catch((e: unknown) =>
+              logger.warn(`서버 삭제 시 유저풀 정리 실패(삭제는 계속): ${id}: ${e instanceof Error ? e.message : String(e)}`));
+      };
+      await closeOwned();
       const registry = getUnifiedMCPClient().getServerRegistry();
       await registry.unregisterServer(id, new McpServerRepository(db.getPool()));
+      await closeOwned(); // 지우기 직전에 설정을 읽은 시작이 그사이 출발했을 수 있다
       // 서버별 캐시 볼륨도 치운다 — 컨테이너가 내려가는 동안 재시도하므로 응답을 기다리게 하지 않는다.
       void removeSandboxCacheVolume(id).then((removed) => { if (removed) logger.info(`MCP 캐시 볼륨 제거: ${id}`); });
       // 동봉 파일을 펼친 폴더 — DB 행(mcp_server_files)은 서버와 함께 지워졌다
@@ -423,6 +424,7 @@ export const mcpRouter = Router();
       const actor = { id: userId, role };
       const { id } = req.params;
       const repo = new McpCatalogRepository(getUnifiedDatabase().getPool());
+      const since = releaseClock.now(); // 첫 조회 전 — 읽는 동안 해제된 서버를 띄우지 않는다
       const target = await repo.getServerById(id);
       if (!target) {
           res.status(404).json(notFound('서버'));
@@ -451,12 +453,12 @@ export const mcpRouter = Router();
               return;
           }
           const ownerId = String(target.user_id ?? userId);
-          await answerConnect(res, target, supervisor.spawnUserServer(ownerId, id).then((client) => client.getStatus()), actor);
+          await answerConnect(res, target, supervisor.spawnUserServer(ownerId, id, since).then((client) => client.getStatus()), actor);
           return;
       }
 
       // 전역 서버 — /start 와 공유하는 registry 연결(복호화 포함). mcp-global-connect.ts 참고.
-      await answerConnect(res, target, connectGlobalServer(id), actor);
+      await answerConnect(res, target, connectGlobalServer(id, since), actor);
   }));
 
   // 서버 수동 연결 해제 (POST) — 소유자 + admin

@@ -27,6 +27,7 @@ import type { MCPServerConfig, MCPConnectionStatus } from '../../tool-contract/t
 import type { MCPServerRow, McpServerRowSource } from './data/mcp-server-repository';
 import { decryptToken } from '../../utils/token-crypto';
 import { MCP_GLOBAL_RECONNECT } from '../../config/timeouts';
+import { releaseClock } from './release-clock';
 import { isMcpShutdownStarted } from './shutdown-state';
 import type { ServerStarting } from './server-starting';
 import { createLogger } from '../../utils/logger';
@@ -104,10 +105,6 @@ export class MCPServerRegistry {
     private readonly starts = new Map<string, { done: Promise<void>; startedAt: string; previousError?: string }>();
     /** 닫는 중인 연결 — 맵에서는 이미 빠졌다. 다음 시작은 이것이 끝난 뒤에 띄운다 */
     private readonly closing = new Map<string, Promise<void>>();
-    /** 해제할 때마다 오르는 번호와, 서버별·전체의 마지막 해제 번호 — 그보다 먼저 출발한 시작·재연결은 무효다 */
-    private releases = 0;
-    private readonly releasedAt = new Map<string, number>();
-    private allReleasedAt = 0;
     /** 도구 라우터 참조 (도구 등록/해제용) */
     private toolRouter: ToolRouter;
     /** 예약된 재연결 타이머: serverId → timer */
@@ -133,7 +130,7 @@ export class MCPServerRegistry {
      * @param db - MCP 서버 행 저장소(`McpServerRepository`)
      */
     async initializeFromDB(db: McpServerRowSource): Promise<void> {
-        const since = this.now();
+        const since = releaseClock.now();
         try {
             // 🔒 전역 서버만 전역 ToolRouter 에 등록. user_private/user_shared 는
             //   LifecycleSupervisor 가 userId 격리 풀로 spawn 하므로 여기서 제외한다
@@ -194,10 +191,10 @@ export class MCPServerRegistry {
      *
      * @param serverId - 서버 고유 ID
      * @param config - 서버 연결 설정
-     * @param since - 설정을 읽기 전에 받아 둔 now(). 그 뒤에 해제됐으면 옛 설정이므로 띄우지 않는다
+     * @param since - 설정을 읽기 전의 해제 번호(release-clock). 그 뒤에 해제됐으면 옛 설정이므로 띄우지 않는다
      * @throws {Error} 연결 실패 시
      */
-    async connectServer(serverId: string, config: MCPServerConfig, since = this.now()): Promise<void> {
+    async connectServer(serverId: string, config: MCPServerConfig, since = releaseClock.now()): Promise<void> {
         const starting = this.starts.get(serverId);
         if (starting) return starting.done;
         this.assertCurrent(serverId, since);
@@ -205,14 +202,9 @@ export class MCPServerRegistry {
         await this.openConnection(serverId, config, since);
     }
 
-    /** 지금의 해제 번호 — 설정을 비동기로 읽는 쪽이 읽기 전에 받아 connectServer 에 넘긴다 */
-    now(): number {
-        return this.releases;
-    }
-
     /** `since` 뒤로 해제·삭제·종료가 없었는가 */
     private isCurrent(serverId: string, since: number): boolean {
-        return !isMcpShutdownStarted() && since >= this.allReleasedAt && since >= (this.releasedAt.get(serverId) ?? 0);
+        return !isMcpShutdownStarted() && releaseClock.isCurrent(serverId, since);
     }
 
     private assertCurrent(serverId: string, since: number): void {
@@ -293,7 +285,7 @@ export class MCPServerRegistry {
      */
     async disconnectServer(serverId: string): Promise<void> {
         // 기다리기 전에 — 먼저 출발한 시작과 재연결은 여기서부터 무효다
-        this.releasedAt.set(serverId, ++this.releases);
+        releaseClock.release(serverId);
         this.cancelReconnect(serverId);
         this.starts.delete(serverId); // 멈추는 시작은 함께 쓰지 않는다
         await this.closeConnection(serverId);
@@ -318,7 +310,7 @@ export class MCPServerRegistry {
      * Promise.allSettled로 병렬 해제하며, 개별 실패는 경고만 출력합니다.
      */
     async disconnectAll(): Promise<void> {
-        this.allReleasedAt = ++this.releases; // 아직 맵에 없는 시작도 멈춘다
+        releaseClock.releaseAll(); // 아직 맵에 없는 시작도 멈춘다
         for (const id of [...this.reconnectTimers.keys()]) this.cancelReconnect(id);
         this.starts.clear();
         const serverIds = [...new Set([...this.connections.keys(), ...this.closing.keys()])];

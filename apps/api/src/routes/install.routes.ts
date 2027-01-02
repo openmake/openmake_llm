@@ -95,7 +95,7 @@ installRouter.get('/plans/:id', asyncHandler(async (req: Request, res: Response)
     if (!actor) return;
     const service = new InstallService();
     const stored = await service.getPlan(String(req.params.id), actor.userId);
-    res.json(success({ plan: planView(stored, await service.connections(stored)) }));
+    res.json(success({ plan: planView(stored, await service.connections(stored, req.user?.role)) }));
 }));
 
 installRouter.get('/plans/:id/component', asyncHandler(async (req: Request, res: Response) => {
@@ -119,7 +119,7 @@ installRouter.post('/plans/:id/apply', validateWithSecurity(applySchema, exact),
         return;
     }
     const stored = await service.getPlan(planId, actor.userId);
-    res.json(success({ plan: planView(stored, await service.connections(stored)) }));
+    res.json(success({ plan: planView(stored, await service.connections(stored, req.user?.role)) }));
 }));
 
 installRouter.post('/plans/:id/reconnect', asyncHandler(async (req: Request, res: Response) => {
@@ -127,7 +127,7 @@ installRouter.post('/plans/:id/reconnect', asyncHandler(async (req: Request, res
     if (!actor) return;
     const service = new InstallService();
     const stored = await service.getPlan(String(req.params.id), actor.userId);
-    res.json(success({ plan: planView(stored, await service.reconnect(stored)) }));
+    res.json(success({ plan: planView(stored, await service.reconnect(stored, req.user?.role)) }));
 }));
 
 installRouter.delete('/plans/:id', asyncHandler(async (req: Request, res: Response) => {

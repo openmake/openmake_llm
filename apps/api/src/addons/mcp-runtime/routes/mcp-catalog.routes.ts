@@ -15,6 +15,7 @@ import { canStartStopServer } from './mcp-visibility';
 import { getUnifiedDatabase } from '../../../data/models/unified-database';
 import { getLifecycleSupervisor } from '../lifecycle-supervisor';
 import { getUnifiedMCPClient } from '../index';
+import { releaseClock } from '../release-clock';
 import { connectFailureFor, instanceNoteFor, startFailureTextFor } from '../connect-error-view';
 import { connectGlobalServer } from './mcp-global-connect';
 import { McpServerDisabledError } from '../server-disabled.error';
@@ -114,6 +115,7 @@ mcpCatalogRouter.post('/servers/:id/start', requireAuth, asyncHandler(async (req
     const role = req.user?.role ?? 'user';
     const actor = { id: userId, role };
     const repo = new McpCatalogRepository(getUnifiedDatabase().getPool());
+    const since = releaseClock.now(); // 첫 조회 전 — 읽는 동안 해제된 서버를 띄우지 않는다
     const server = await repo.getServerById(req.params.id);
     if (!server) {
         res.status(404).json(notFound('서버'));
@@ -129,7 +131,7 @@ mcpCatalogRouter.post('/servers/:id/start', requireAuth, asyncHandler(async (req
     // → 500 + 전역 서버에 actor 명의 crashed 이력이 남았다(2026-08-25 noapi-google-search 실측).
     if (server.visibility === 'global') {
         try {
-            const status = await connectGlobalServer(server.id);
+            const status = await connectGlobalServer(server.id, since);
             logger.info(`start 성공(global) s=${server.id} actor=${actor.id}`);
             res.status(202).json(success({ status: status?.status ?? 'running' }));
         } catch (e) {
@@ -148,7 +150,7 @@ mcpCatalogRouter.post('/servers/:id/start', requireAuth, asyncHandler(async (req
         return;
     }
     try {
-        await supervisor.spawnUserServer(ownerId, server.id);
+        await supervisor.spawnUserServer(ownerId, server.id, since);
         logger.info(`start 성공 s=${server.id} owner=${ownerId} actor=${actor.id}`);
         res.status(202).json(success({ status: 'running' }));
     } catch (e) {

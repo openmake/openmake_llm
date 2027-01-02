@@ -14,7 +14,7 @@ jest.mock('../../../auth', () => ({
     requireAuth: (req: { user?: unknown }, _res: unknown, next: () => void) => { req.user = { id: 'a-1', role: 'admin' }; next(); },
     optionalAuth: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
-jest.mock('../index', () => ({ getUnifiedMCPClient: () => ({ getServerRegistry: () => ({ now: () => 0, disconnectServer: (id: string) => disconnectServer(id) }) }) }));
+jest.mock('../index', () => ({ getUnifiedMCPClient: () => ({ getServerRegistry: () => ({ disconnectServer: (id: string) => disconnectServer(id) }) }) }));
 jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getPool: () => ({}) }) }));
 jest.mock('../data/mcp-server-repository', () => ({ McpServerRepository: class { getMcpServerById = async () => row; } }));
 jest.mock('../data/mcp-catalog-repository', () => ({

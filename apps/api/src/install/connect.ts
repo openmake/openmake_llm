@@ -32,10 +32,10 @@ export async function disposeServers(userId: string, serverIds: readonly string[
     void quietly('서버 자원 정리', async () => getToolRuntime().disposeServers?.(userId, serverIds));
 }
 
-export async function describeServers(userId: string, serverIds: readonly string[]): Promise<McpServerConnection[]> {
+export async function describeServers(userId: string, serverIds: readonly string[], role?: string): Promise<McpServerConnection[]> {
     if (serverIds.length === 0) return [];
     try {
-        return await getToolRuntime().describeServers?.(userId, serverIds) ?? [];
+        return await getToolRuntime().describeServers?.(userId, serverIds, role) ?? [];
     } catch (e) {
         logger.warn(`연결 상태 조회 실패: ${e instanceof Error ? e.message : String(e)}`);
         return [];
