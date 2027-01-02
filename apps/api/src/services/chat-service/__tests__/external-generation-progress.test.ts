@@ -42,11 +42,11 @@ const provider = (fixture: LlmFixture, providerId: string) => new OpenAICompatPr
 const resolved = (providerId: string, modelId: string, fixture: LlmFixture) =>
     ({ providerId, modelId, fullId: `${providerId}:${modelId}`, provider: provider(fixture, providerId) }) as unknown as ResolvedProvider;
 
-function run(extra: Record<string, unknown> = {}) {
+function run(extra: Record<string, unknown> = {}, notify?: (e: unknown) => void) {
     let shown = '';
     const events: unknown[] = [];
     const deps = {
-        onSystemEvent: (e: unknown) => events.push(e),
+        onSystemEvent: notify ?? ((e: unknown) => events.push(e)),
         currentUserContext: { userId: '3', role: 'user' },
         allowedTools: [toolDef],
         skillRequiredToolNames: [TOOL], // 구조적으로 필수인 도구 턴(requirement=required)
@@ -84,6 +84,15 @@ it('도구 인자를 받는 동안 도구 호출을 만드는 중이라고 알�
     expect(await r.out).toBe('찾은 답');
     expect(r.events).toContainEqual(progress('tool'));
     expect(JSON.stringify(r.events)).not.toContain('비밀');
+});
+
+it('알림을 보내지 못해도 도구 호출과 답은 이어진다', async () => {
+    externalReply = (i) => (i === 0 ? { kind: 'stream', chunks: [toolCall('{"q":'), more('"낱말"'), more('}'), called] } : text('찾은 답'));
+    const notify = jest.fn(() => { throw new Error('socket closed'); });
+    expect(await run({}, notify).out).toBe('찾은 답');
+    expect(notify).toHaveBeenCalled();
+    expect(executeTool.mock.calls[0][1]).toEqual({ q: '낱말' });
+    expect(external.requests).toHaveLength(2);
 });
 
 it('도구 차례를 다 쓴 뒤의 마지막 답도 알린다', async () => {

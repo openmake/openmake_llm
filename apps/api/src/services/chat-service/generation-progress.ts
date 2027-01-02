@@ -7,6 +7,9 @@
  */
 import type { ChatStreamCallbacks } from '../../providers/i-provider';
 import { GENERATION_PROGRESS_QUIET_MS } from '../../config/runtime-limits-thinking';
+import { createLogger } from '../../utils/logger';
+
+const logger = createLogger('GenerationProgress');
 
 /** WS system_event 의 type — metadata.making 이 'tool'(도구 호출) 또는 'answer'(그 밖) */
 export const GENERATION_PROGRESS_EVENT = 'generation_progress';
@@ -38,7 +41,10 @@ export function createGenerationProgress(notify: Notify | undefined): Generation
                     quietSince ??= Date.now();
                     if (told === making || Date.now() - quietSince < GENERATION_PROGRESS_QUIET_MS) return;
                     told = making;
-                    notify?.({ type: GENERATION_PROGRESS_EVENT, message: '', metadata: { making } });
+                    // 알림은 곁들이는 것이다 — 보내지 못해도 이 조각의 처리와 답은 이어진다
+                    try {
+                        notify?.({ type: GENERATION_PROGRESS_EVENT, message: '', metadata: { making } });
+                    } catch (e) { logger.warn('진행 알림을 보내지 못했다:', e); }
                 },
                 onToolCallStart() {
                     making = 'tool';
