@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.245.0](https://github.com/openmake/openmake_llm/compare/v1.244.0...v1.245.0) (2027-01-02)
+
+
+### ✨ 기능
+
+* **mcp:** 오래 걸리는 MCP 서버 연결을 단계와 함께 끝까지 따라간다 ([d849491](https://github.com/openmake/openmake_llm/commit/d849491df3b9b5b35e1e834bf409afccc8f33ee8))
+* **mcp:** 오래 걸리는 MCP 서버 연결을 단계와 함께 끝까지 따라간다 ([e5c8b92](https://github.com/openmake/openmake_llm/commit/e5c8b92ca3d94a3d6273094f7736f61b66270f97))
+
+
+### 🐛 버그 수정
+
+* **mcp:** 모든 연결 요청이 첫 조회 전의 해제 번호를 넘긴다 ([e57dee2](https://github.com/openmake/openmake_llm/commit/e57dee22bb40b5d0b2f945ed8dd8b57ebb754bf5))
+* **mcp:** 사용자 서버의 연결 실패 글은 그 소유자에게도 보인다 ([6461be7](https://github.com/openmake/openmake_llm/commit/6461be7152c9362351332d7e99791c1a0f1f1534))
+* **mcp:** 서버 해제가 그 뒤에 시작한 새 연결을 멈추지 않는다 ([f691339](https://github.com/openmake/openmake_llm/commit/f691339b7dd6d4da3b192207696c75e05a5ce0fa))
+* **mcp:** 연결 정리는 처음 정한 연결만 닫는다 ([25d069f](https://github.com/openmake/openmake_llm/commit/25d069f1db9db2415171253e310706187ca4b036))
+* **mcp:** 해제한 서버의 시작은 조회 중이어도 멈춘다 ([bdcb30b](https://github.com/openmake/openmake_llm/commit/bdcb30b1ea071e969ddaf1443ec4c4a50aad3219))
+* **mcp:** 해제한 전역 서버의 시작을 멈추고 연결 실패는 원인 코드로 알린다 ([9b78032](https://github.com/openmake/openmake_llm/commit/9b78032164e430f7679fafaafe44e423c907da13))
+
+
+### ♻️ 리팩터링
+
+* **mcp:** 연결 진행 응답이 연결 상태 타입을 registry 에서 가져온다 ([a54fa0f](https://github.com/openmake/openmake_llm/commit/a54fa0f9d916c17d61caaba66a0f51edd6390a0b))
+
 ## [1.244.0](https://github.com/openmake/openmake_llm/compare/v1.243.8...v1.244.0) (2027-01-02)
 
 
