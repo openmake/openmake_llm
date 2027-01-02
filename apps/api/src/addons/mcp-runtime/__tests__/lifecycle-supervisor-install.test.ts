@@ -133,9 +133,6 @@ describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', 
             const t = setup(plan, { remove: async () => { if (docker.down) throw new Error('남음'); } });
             return { ...t, docker, started: () => t.clientFactory.mock.calls.length, removed: () => t.removeContainers.mock.calls.map(([l]) => l), installId: () => `openmake.startId=${t.clientFactory.mock.calls[1][0].startId}` };
         };
-        const retryMs = MCP_INSTALL_RECOVERY.LEFTOVER_RETRY_MS;
-        const setRetry = (ms: number): void => { (MCP_INSTALL_RECOVERY as { LEFTOVER_RETRY_MS: number }).LEFTOVER_RETRY_MS = ms; };
-        afterEach(() => setRetry(retryMs));
 
         it.each([
             ['설치를 마쳤고 캐시가 정상이면', 'ok', ['ok'], 3],
@@ -173,64 +170,91 @@ describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', 
             expect([t.userPool.has('u-1', 'b'), t.userPool.has('u-1', 'c')]).toEqual([true, true]);
         });
 
-        it('다음 시작이 없어도 정해진 횟수만큼 다시 없애 본다 — 없어지면 그친다', async () => {
-            setRetry(5);
-            const t = stuck({ a: [broken, 'ok'] });
-            await spawn(t);
-            await until(() => t.removed().length >= 3);
-            t.docker.down = false;
-            const before = t.removed().length;
-            await until(() => t.removed().length > before);
-            await new Promise((r) => setTimeout(r, 40));
-            expect(t.removed()).toHaveLength(before + 1);
-            const never = stuck({ a: [broken, 'ok'] });
-            await spawn(never);
-            await until(() => never.removed().length > MCP_INSTALL_RECOVERY.LEFTOVER_RETRIES);
-            await new Promise((r) => setTimeout(r, 40));
-            expect(never.removed()).toHaveLength(MCP_INSTALL_RECOVERY.LEFTOVER_RETRIES + 1);
-            // 횟수를 다 써도 잊지 않는다
-            await expect(spawn(never)).resolves.toMatch(MCP_INSTALL_LEFTOVER_MESSAGE);
-        });
+        describe('시간이 지나면', () => {
+            const { LEFTOVER_RETRY_MS: RETRY_MS, LEFTOVER_RETRIES: RETRIES } = MCP_INSTALL_RECOVERY;
+            /** 재시도 간격보다 훨씬 짧다 — 시작 하나가 끝나기에는 넉넉하다 */
+            const SHORT_MS = 1000;
+            const pass = (ms: number): Promise<void> => jest.advanceTimersByTimeAsync(ms);
+            const spawned = async (t: ReturnType<typeof setup>): Promise<unknown> => { const s = spawn(t); await pass(SHORT_MS); return s; };
+            beforeEach(() => { jest.useFakeTimers(); });
+            afterEach(() => { jest.useRealTimers(); });
 
-        it('앱이 종료할 때 한 번 더 없애고, 그 뒤로는 다시 해 보지 않는다', async () => {
-            setRetry(5);
-            const t = stuck({ a: [broken, 'ok'] });
-            await spawn(t);
-            const before = t.removed().length;
-            await t.sv.shutdownAll();
-            expect(t.removed().length).toBeGreaterThan(before);
-            const after = t.removed().length;
-            await new Promise((r) => setTimeout(r, 40));
-            expect(t.removed()).toHaveLength(after);
-        });
+            /** 재시도 타이머가 부른 두 번째 없애기를 `finish` 할 때까지 붙잡아 둔다 — 그사이 다른 것들이 겹치게. 다른 없애기는 실패한다 */
+            const held = (works: boolean) => {
+                let running = 0, most = 0, release: () => void = () => undefined;
+                const calls: string[] = [];
+                const t = setup({ a: [broken, 'ok'] }, { remove: async (name) => {
+                    calls.push(name);
+                    most = Math.max(most, ++running);
+                    const second = calls.length === 2;
+                    if (second) await new Promise<void>((done) => { release = done; });
+                    running -= 1;
+                    if (!second || !works) throw new Error('남음');
+                } });
+                return { t, calls, most: () => most, finish: () => release() };
+            };
 
-        it.each([
-            ['없앴으면 그 한 번으로 끝난다', true, 2],
-            ['못 없앴으면 종료하며 한 번만 더 해 본다', false, 3],
-        ])('다시 없애 보는 동안 다음 시작과 종료가 겹쳐도 함께 기다린다 — %s', async (_name, works, total) => {
-            setRetry(5);
-            let running = 0, most = 0, finish: () => void = () => undefined;
-            const calls: string[] = [];
-            const t = setup({ a: [broken, 'ok'] }, { remove: async (name) => {
-                calls.push(name);
-                most = Math.max(most, ++running);
-                // 두 번째가 재시도 타이머가 부른 것이다 — 끝나기 전에 다른 것들이 겹치게 붙잡아 둔다
-                if (calls.length === 2) await new Promise<void>((r) => { finish = r; });
-                running -= 1;
-                if (calls.length !== 2 || !works) throw new Error('남음');
-            } });
-            await spawn(t);
-            await until(() => calls.length === 2);
-            const next = spawn(t);
-            await new Promise((r) => setTimeout(r, 20));
-            const down = t.sv.shutdownAll();
-            await new Promise((r) => setTimeout(r, 20));
-            expect(calls).toHaveLength(2);
-            finish();
-            await Promise.all([next, down]);
-            await new Promise((r) => setTimeout(r, 40));
-            expect([calls, most]).toEqual([Array(total).fill('a(설치)'), 1]);
-            expect(t.clientFactory).toHaveBeenCalledTimes(2);
+            it('다음 시작이 없어도 간격마다 다시 없애 본다 — 없어지면 그친다', async () => {
+                const t = stuck({ a: [broken, 'ok'] });
+                await spawned(t);
+                expect([t.removed().length, jest.getTimerCount()]).toEqual([1, 1]);
+                await pass(RETRY_MS);
+                expect(t.removed()).toHaveLength(2);
+                t.docker.down = false;
+                await pass(RETRY_MS);
+                expect([t.removed().length, jest.getTimerCount()]).toEqual([3, 0]);
+            });
+
+            it('정해진 횟수까지만 해 보고, 다 써도 잊지 않는다', async () => {
+                const t = stuck({ a: [broken, 'ok'] });
+                await spawned(t);
+                await pass(RETRY_MS * (RETRIES + 3));
+                expect([t.removed().length, jest.getTimerCount()]).toEqual([RETRIES + 1, 0]);
+                await expect(spawned(t)).resolves.toMatch(MCP_INSTALL_LEFTOVER_MESSAGE);
+            });
+
+            it('앱이 종료할 때 한 번 더 없애고, 그 뒤로는 예약하지 않는다', async () => {
+                const t = stuck({ a: [broken, 'ok'] });
+                await spawned(t);
+                await t.sv.shutdownAll();
+                expect([t.removed().length, jest.getTimerCount()]).toEqual([2, 0]);
+            });
+
+            it('다시 없애 보는 중에 종료하면 그것이 끝나기를 기다린다', async () => {
+                const { t, calls, finish } = held(true);
+                await spawned(t);
+                await pass(RETRY_MS);
+                let ended = false;
+                const down = t.sv.shutdownAll().finally(() => { ended = true; });
+                await pass(SHORT_MS);
+                expect([calls.length, ended]).toEqual([2, false]);
+                finish();
+                await down;
+                expect([calls.length, jest.getTimerCount()]).toEqual([2, 0]);
+            });
+
+            it.each([
+                ['없앴으면 그 한 번으로 끝난다', true, 2],
+                ['못 없앴으면 종료하며 한 번만 더 해 본다', false, 3],
+            ])('다시 없애 보는 동안 다음 시작과 종료가 겹쳐도 함께 기다린다 — %s', async (_name, works, total) => {
+                const { t, calls, most, finish } = held(works);
+                await spawned(t);
+                await pass(RETRY_MS);
+                const ended: string[] = [];
+                const next = spawn(t).finally(() => ended.push('시작'));
+                await pass(SHORT_MS);
+                const down = t.sv.shutdownAll().finally(() => ended.push('종료'));
+                await pass(SHORT_MS);
+                // 없애기가 끝나지 않았으므로 둘 다 기다리고, 따로 없애지도 않는다
+                expect([calls.length, ended]).toEqual([2, []]);
+                finish();
+                // 기다리던 시작은 없애기의 결과와 상관없이 종료 때문에 멈춘다
+                await expect(next).resolves.toBe('서버 시작을 멈췄습니다: a');
+                await down;
+                expect(ended).toEqual(['시작', '종료']);
+                expect([calls, most(), jest.getTimerCount()]).toEqual([Array(total).fill('a(설치)'), 1, 0]);
+                expect(t.clientFactory).toHaveBeenCalledTimes(2);
+            });
         });
     });
 
