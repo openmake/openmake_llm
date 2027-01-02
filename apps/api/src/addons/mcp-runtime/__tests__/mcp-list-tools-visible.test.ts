@@ -301,9 +301,29 @@ describe('막는 글자 안내 — 셸 규칙에 걸리는 인자가 있을 때�
             const budget = small();
             for (let i = 0; i < 20; i++) scanForArg({ type: 'object', properties: counted(wideObject(30), reads) }, /cmd/, budget);
             expect([reads.n <= 50, budget.spots]).toEqual([true, 0]);
-            const wide = Array.from({ length: 50 }, (_, i) => tool(`w${i}`, obj(wideObject(1_000))));
-            expect(formatToolListing('s', [...wide, RUN]).split('\n')[0]).toBe(MAYBE);
-            expect(formatToolListing('s', [RUN, ...wide]).split('\n')[0]).toBe(SURE);
+        });
+
+        it('예산이 다 되면 보지 못한 도구는 모르는 것으로 둔다 — 딱 맞게 쓴 때도', () => {
+            const two = tool('two', obj({ p: { type: 'integer' } })); // 자리 둘을 쓴다
+            const spots = jest.replaceProperty(MCP_TOOL_LISTING as { SCHEMA_SCAN_MAX_SPOTS: number }, 'SCHEMA_SCAN_MAX_SPOTS', 2);
+            try {
+                expect(formatToolListing('s', [two, RUN]).split('\n')[0]).toBe(MAYBE);
+                expect(formatToolListing('s', [two])).not.toContain('쓸 수 없습니다');
+            } finally { spots.restore(); }
+        });
+
+        it('JSON 이 한도보다 길면 스키마를 훑지 않는다 — 키를 모으는 일은 직렬화뿐이다', () => {
+            const listed = (n: number) => {
+                const keys = { n: 0 };
+                // 줄인 목록의 인자 요약은 patternProperties 를 보지 않는다
+                const schema = { type: 'object', patternProperties: new Proxy(wideObject(n), { ownKeys: (t) => { keys.n++; return Reflect.ownKeys(t); } }) };
+                const first = formatToolListing('s', [tool('w', schema), RUN]).split('\n')[0];
+                const listing = keys.n;
+                const detail = formatToolDetail('s', tool('w', schema)).split('\n')[0];
+                return { first, listing, detail, detailKeys: keys.n - listing };
+            };
+            expect(listed(20_000)).toEqual({ first: MAYBE, listing: 1, detail: MAYBE, detailKeys: 3 }); // 전체 → 설명 뺀 것 → 마지막 글
+            expect(listed(5)).toEqual({ first: SURE, listing: 2, detail: MAYBE, detailKeys: 2 }); // 직렬화 한 번, 훑기 한 번
         });
 
         it('아주 깊은 스키마도 끝난다', () => {
