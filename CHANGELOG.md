@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.243.8](https://github.com/openmake/openmake_llm/compare/v1.243.7...v1.243.8) (2027-01-02)
+
+
+### 🐛 버그 수정
+
+* **chat:** 길이로 끝난 답은 쓰다 만 산출물과 코드 블록을 닫고 까닭을 알린다 ([2a9e7a3](https://github.com/openmake/openmake_llm/commit/2a9e7a3c70501136486127d3f5b652559c1ede87))
+* **chat:** 길이로 끝난 빈 턴도 필수 도구 규칙을 따른다 ([167d1d3](https://github.com/openmake/openmake_llm/commit/167d1d3e135d064fb84a9c60e25bd5de191cd322))
+* **llm:** 모델 호출 하나에 출력 길이와 시간의 상한을 둔다 ([aab11b6](https://github.com/openmake/openmake_llm/commit/aab11b6c1defc649ce1cd2b7258dcfb8b5d707fc))
+* **llm:** 모든 모델 호출에 출력 길이와 시간의 상한을 둔다 ([316291d](https://github.com/openmake/openmake_llm/commit/316291d62d1ef55a6409e1f1755e5bcae4bf5840))
+* **llm:** 문맥에 남은 자리가 작아도 출력 상한을 줄여서 보낸다 ([85b4872](https://github.com/openmake/openmake_llm/commit/85b48724b7e7aa446249d224874ecbf75ed399a9))
+* **llm:** 완료가 확인된 도구 호출만 쓰고 남은 문맥보다 큰 출력을 청하지 않는다 ([3c4ce6f](https://github.com/openmake/openmake_llm/commit/3c4ce6fda729f7bc09794b2f9bc8e8bb63ca39af))
+* **llm:** 출력 상한을 요청에 늘 싣고 길이로 끝난 답을 한 가지로 다룬다 ([3a2c039](https://github.com/openmake/openmake_llm/commit/3a2c03966a0eb2dcb502b60227ae34dfd745987d))
+
 ## [1.243.7](https://github.com/openmake/openmake_llm/compare/v1.243.6...v1.243.7) (2027-01-02)
 
 
