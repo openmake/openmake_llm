@@ -23,6 +23,8 @@
  * @see https://docs.vllm.ai/en/latest/contributing/model/multimodal/  (deepseek_r1 패턴)
  */
 
+import { MarkdownCodeTracker } from '@openmake/config';
+
 /**
  * `<think>...</think>` (또는 chat_template prepend 패턴) 을 content 에서 분리.
  *
@@ -65,16 +67,38 @@ export function parseReasoningTags(content: string): { content: string; thinking
     };
 }
 
+const OPEN = '<think>';
+const CLOSE = '</think>';
+
 /**
- * PURE: 끝나기 전에 끊긴 글에서 답으로 확인된 글만 남긴다. 닫힌 추론은 `parseReasoningTags` 와 같이 가르고, 닫히지 않은 `<think>` 뒤는 쓰다 만 추론이라 버린다.
- * 태그가 없으면 받은 글 그대로다. 코드로 적은 `<think>`(태그를 설명하는 답)는 추론의 시작으로 보지 않는다.
+ * PURE: 끝나기 전에 끊긴 글에서 답으로 확인된 글만 남긴다. 앞에서부터 읽으며 마크다운 코드 밖의 태그만 추론의 경계로 본다 —
+ * 닫힌 `<think>…</think>` 를 빼고, 여는 태그 없이 온 `</think>` 는 그 앞을, 닫히지 않은 `<think>` 는 그 뒤를 버린다.
+ * 코드로 적은 태그(태그를 설명하는 답)와 태그 없는 글은 받은 그대로다.
  */
 export function confirmedAnswerOf(partial: string): string {
-    if ('<think>'.startsWith(partial.trim())) return '';
-    const closed = partial.lastIndexOf('</think>');
-    const open = partial.slice(closed + 1).search(/<think>|<thi(?:nk?)?$/) + closed + 1;
-    const before = partial.slice(0, open);
-    const inCode = before.endsWith('`') || before.split('```').length % 2 === 0;
-    const text = open > closed && !inCode ? before : partial;
-    return closed >= 0 ? parseReasoningTags(text).content : text;
+    if (OPEN.startsWith(partial.trim())) return ''; // 여는 태그를 쓰다가 끊겼다
+    const code = new MarkdownCodeTracker();
+    const inCode = (at: number): boolean => {
+        const where = code.check(partial, at, false);
+        // 줄이 끝나기 전에 끊겨 아직 닫히지 않은 백틱 — 태그에 바로 붙어 있으면 코드로 적던 것이다
+        return where === 'code' || (where === 'wait' && partial[at - 1] === '`');
+    };
+    const tag = /<\/?think>|<thi(?:nk?)?$/g;
+    let out = '';
+    let from = 0;
+    let scanned = 0;
+    for (let m = tag.exec(partial); m; m = tag.exec(partial)) {
+        code.advance(partial, scanned, m.index);
+        scanned = m.index;
+        if (inCode(m.index)) continue;
+        if (m[0] === CLOSE) return confirmedAnswerOf(partial.slice(m.index + CLOSE.length)).trim();
+        out += partial.slice(from, m.index);
+        const close = m[0] === OPEN ? partial.indexOf(CLOSE, m.index) : -1;
+        if (close < 0) return from > 0 ? out.trim() : out;
+        from = close + CLOSE.length;
+        code.skipBlock(from - m.index);
+        scanned = from;
+        tag.lastIndex = from;
+    }
+    return from > 0 ? (out + partial.slice(from)).trim() : partial;
 }
