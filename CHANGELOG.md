@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.243.7](https://github.com/openmake/openmake_llm/compare/v1.243.6...v1.243.7) (2027-01-02)
+
+
+### 🐛 버그 수정
+
+* **chat:** 끊긴 답은 추론 태그가 없을 때만 본문을 저장한다 ([ff66c15](https://github.com/openmake/openmake_llm/commit/ff66c157c3de441ed026b96d80c1ab4c91e2719f))
+* **chat:** 끊긴 답은 추론 태그를 가르고 확인된 본문만 저장한다 ([2f0aaa1](https://github.com/openmake/openmake_llm/commit/2f0aaa175d54d1b68a671929bb7f7b363b9b68e0))
+* **chat:** 끊긴 답은 추론의 흔적이 없던 턴만 본문을 저장한다 ([f1b11f3](https://github.com/openmake/openmake_llm/commit/f1b11f3e19903b72429ec6c3eaf268490dadf95a))
+* **chat:** 끊긴 답의 추론 태그를 마크다운 코드 밖에서만 가른다 ([b2dfc60](https://github.com/openmake/openmake_llm/commit/b2dfc6096851caa4f6106e7ae99fcefcea7966c3))
+* **chat:** 끊긴 턴이 대화에 중단됨으로 남는다 ([4f06a6b](https://github.com/openmake/openmake_llm/commit/4f06a6b2530e75b6d4badef6bcd1fece534a3a38))
+* **chat:** 끝나기 전에 끊긴 답의 추론을 본문으로 쓰지 않는다 ([5d645aa](https://github.com/openmake/openmake_llm/commit/5d645aa702aad5aab0250ddd28e99ed88554a6ea))
+* **chat:** 모델이 조용해 끊긴 답을 중단된 답으로 저장한다 ([99faabe](https://github.com/openmake/openmake_llm/commit/99faabe9184df3c32f499a1d79379dca6b97fc2e))
+* **chat:** 추론하지 않는 모델의 끊긴 답은 받은 글을 본문으로 남긴다 ([dbe4375](https://github.com/openmake/openmake_llm/commit/dbe437500a9fd85c11d69e2b402af9196642f02a))
+
 ## [1.243.6](https://github.com/openmake/openmake_llm/compare/v1.243.5...v1.243.6) (2027-01-02)
 
 
