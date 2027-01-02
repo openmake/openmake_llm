@@ -259,6 +259,7 @@ export function useChatSocket() {
     setOrchestratorProgress,
     updateOrchestratorTask,
     setActiveTool,
+    setPreparing,
     finalizeLastAssistant,
     startArtifact,
     appendArtifactDelta,
@@ -696,6 +697,9 @@ export function useChatSocket() {
             const started = startedTaskOf(data.payload.metadata, sentTurnRef.current);
             if (started && useAppStore.getState().isGenerating) startedTasksRef.current.push(started);
             else if (started) openAgentTaskCard(started, terminalFetchGenRef.current);
+          } else if (data.payload?.type === "generation_progress") {
+            // 모델이 보내고 있는데 아직 보일 글이 없다 — 활동 줄이 무엇을 만드는 중인지 말한다
+            setPreparing(data.payload.metadata?.making === "tool" ? "tool" : "answer");
           } else if (data.payload?.type === "model_fallback") {
             const md = (data.payload.metadata ?? {}) as { from?: string; to?: string; reason?: string; code?: string; toolRouteReason?: unknown };
             setModelFallback({

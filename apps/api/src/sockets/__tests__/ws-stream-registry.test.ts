@@ -69,6 +69,23 @@ describe('InFlightStreamRegistry', () => {
         expect(plain(ws2.sent.at(-1))).toEqual({ type: 'done', messageId: 'm1' });
     });
 
+    it.each([['보내지 못한 동안', true], ['이미 보낸 뒤', false]])('진행 알림은 재생하지 않는다 — %s. 다른 알림은 재생한다', (_name, detached) => {
+        const reg = new InFlightStreamRegistry(1000, 500, 4096, 100);
+        const ws1 = fakeWs();
+        const entry = reg.open('u:u1', ws1, new AbortController());
+        const system = (type: string) => ({ type: 'system_event', payload: { type, message: '' } });
+        if (detached) reg.detach(ws1);
+        reg.send(entry, system('generation_progress'));
+        reg.send(entry, system('agent_model_fallback'));
+        reg.send(entry, { type: 'token', token: '본문', messageId: 'm1' });
+        expect(ws1.sent.length).toBe(detached ? 0 : 3);
+        if (!detached) reg.detach(ws1);
+        const ws2 = fakeWs();
+        reg.attach('u:u1', ws2, { streamId: entry.streamId, afterSeq: 0 });
+        expect(ws2.sent[0]).toMatchObject({ type: 'stream_resume', content: '본문' });
+        expect(ws2.sent.slice(1).map(plain)).toEqual([system('agent_model_fallback')]);
+    });
+
     it('유예 안에 재연결이 없으면 그때 abort 한다', () => {
         const reg = new InFlightStreamRegistry(1000, 500, 4096);
         const ws = fakeWs();
