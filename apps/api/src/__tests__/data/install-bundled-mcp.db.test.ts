@@ -29,7 +29,7 @@ jest.mock('../../runtime-ports/tool-runtime', () => ({
     ...jest.requireActual('../../runtime-ports/tool-runtime'),
     getToolRuntime: () => ({
         releaseServers: async (_u: string, ids: string[]) => { mockRuntime.released.push(...ids); return ids.length; },
-        connectServers: async (_u: string, ids: string[]) => { mockRuntime.connected.push(...ids); },
+        connectServers: async (_u: string, ids: string[], _since: number, changed: string[]) => { mockRuntime.released.push(...changed); mockRuntime.connected.push(...ids); },
         disposeServers: async (_u: string, ids: string[]) => { mockRuntime.disposed.push(...ids); },
         describeServers: async (_u: string, ids: string[]) => ids.map((id) => ({ id, name: id, state: 'connected', toolCount: 1 })),
         bundledServerSupport: () => (mockRuntime.supported ? { supported: true } : { supported: false, reason: 'sandbox off' }),

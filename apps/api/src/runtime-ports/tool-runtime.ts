@@ -107,13 +107,18 @@ export interface ToolRuntime {
      * 사용자 풀과 전역 registry 를 모두 본다. 반환 = 실제로 떠 있어서 닫은 서버 수. 내장 전용 런타임은 0.
      */
     releaseServers(userId: string, serverIds: readonly string[]): Promise<number>;
-    /** 사용자 서버를 띄우기 시작한다 — 기다리지 않고, 결과는 `describeServers` 로 본다. 외부 런타임이 없으면 아무 일도 없다 */
-    connectServers?(userId: string, serverIds: readonly string[]): Promise<void>;
+    /** 지금의 해제 번호 — 요청이 첫 조회 전에 잡아 `connectServers` 에 넘긴다. 그 뒤에 해제한 서버는 띄우지 않는다 */
+    releaseMark?(): number;
+    /**
+     * 사용자 서버를 띄우기 시작한다 — 기다리지 않고, 결과는 `describeServers` 로 본다. 외부 런타임이 없으면 아무 일도 없다.
+     * `changedIds` 는 설정이 바뀐 서버다: 옛 연결을 먼저 닫고, `serverIds` 에도 있으면 새 설정으로 띄운다.
+     */
+    connectServers?(userId: string, serverIds: readonly string[], since: number, changedIds?: readonly string[]): Promise<void>;
     /** 사용자 서버의 지금 연결 상태(소유한 것만) */
-    describeServers?(userId: string, serverIds: readonly string[]): Promise<McpServerConnection[]>;
+    describeServers?(userId: string, serverIds: readonly string[], role?: string): Promise<McpServerConnection[]>;
     /** 설정에 이름으로 적힌 서버들의 처지 — 떠 있는지는 보지 않는다. 외부 런타임이 없으면 이 함수도 없다 */
     locateServers?(userId: string, names: readonly string[]): Promise<Record<string, McpServerNameState>>;
-    /** 회수한 서버 — 연결을 닫고 그 서버만 쓰던 샌드박스 자원을 치운다. 실패해도 던지지 않는다 */
+    /** 회수한 서버만 쓰던 샌드박스 자원을 치운다. 연결은 부르는 쪽이 `releaseServers` 로 먼저 닫는다. 실패해도 던지지 않는다 */
     disposeServers?(userId: string, serverIds: readonly string[]): Promise<void>;
     /**
      * 플러그인 폴더의 동봉 파일로 실행하는 서버를 띄울 수 있는가 — 격리(샌드박스) 없이 저장소 코드를 실행하지 않는다.

@@ -10,7 +10,7 @@ import { UserMCPPool } from '../user-pool';
 import type { ExternalMCPClient } from '../external-client';
 
 const pool = new UserMCPPool();
-const ensureUserServers = jest.fn<Promise<void>, [string, string?]>();
+const ensureUserServers = jest.fn<Promise<void>, [string, string?, { since?: number }?]>();
 jest.mock('../user-pool', () => ({ ...jest.requireActual('../user-pool'), getUserMCPPool: () => pool }));
 jest.mock('../lifecycle-supervisor', () => ({ getLifecycleSupervisor: () => ({ ensureUserServers }) }));
 jest.mock('../own-server', () => ({ ...jest.requireActual('../own-server'), hasConnectedOwnServer: async () => false }));
@@ -18,6 +18,7 @@ jest.mock('../own-server', () => ({ ...jest.requireActual('../own-server'), hasC
 import { canonicalizeToolNames } from '../../../tool-contract/canonical-tool-name';
 import { mcpMetaTools } from '../mcp-meta-tools';
 import { waitForUserPool } from '../pool-wait';
+import { releaseClock } from '../release-clock';
 import { ToolRouter } from '../tool-router';
 import { getUnifiedMCPClient } from '../unified-client';
 
@@ -79,7 +80,7 @@ it('끊긴 서버를 다시 띄우는 기다림도 중지하면 끝난다', asyn
     const stop = new AbortController();
     setTimeout(() => stop.abort(), 10);
     const [r, ms] = await timed(() => new ToolRouter().executeTool(TOOL, {}, USER, { signal: stop.signal }));
-    expect(ensureUserServers).toHaveBeenCalledWith('3', 'tool-retry');
+    expect(ensureUserServers).toHaveBeenCalledWith('3', 'tool-retry', { since: expect.any(Number) });
     expect(textOf(r)).toContain('중단');
     expect(ms).toBeLessThan(75);
 });
@@ -96,6 +97,21 @@ it('리소스를 읽는 메타 도구도 같은 시간까지만 기다린다', a
     const readResource = mcpMetaTools.find((d) => d.tool.name === 'mcp_read_resource')!;
     const r = await readResource.handler({ server: 'notes', uri: 'x://1' }, USER, { target: { serverId: 'mcp_n', toolName: 'mcp_read_resource' } });
     expect([r.isError, textOf(r).includes(STARTING)]).toEqual([true, true]);
+});
+
+it.each<[string, () => Promise<unknown>]>([
+    ['도구 실행', () => new ToolRouter().execute(TOOL, {}, USER)],
+    ['갈 곳 보기', () => new ToolRouter().destinationOf(TOOL, {}, USER)],
+    ['별칭 풀기', () => new ToolRouter().resolveToolName('mcp__notes__list', '3')],
+    ['리소스 읽기', () => mcpMetaTools.find((d) => d.tool.name === 'mcp_read_resource')!
+        .handler({ server: 'notes', uri: 'x://1' }, USER, { target: { serverId: 'mcp_n', toolName: 'mcp_read_resource' } })],
+])('부르기 시작할 때의 해제 번호로 띄운다 — %s', async (_n, run) => {
+    ensureUserServers.mockResolvedValue(undefined);
+    const since = releaseClock.now();
+    const running = run().catch(() => undefined);
+    releaseClock.release('mcp_n'); // 갈 서버를 찾는 사이의 해제
+    await running;
+    expect(ensureUserServers.mock.calls.map((c) => c[2]?.since)).toEqual([since]);
 });
 
 describe('별칭을 푸는 기다림', () => {
@@ -134,10 +150,10 @@ describe('별칭을 푸는 기다림', () => {
 it('끝난 기다림은 호출자의 신호에 아무것도 남기지 않고, 이미 끊긴 호출은 서버를 띄우지 않는다', async () => {
     const stop = new AbortController();
     ensureUserServers.mockResolvedValue(undefined);
-    expect(await waitForUserPool('3', 'tool-call', stop.signal)).toBe('ready');
+    expect(await waitForUserPool('3', 'tool-call', 0, stop.signal)).toBe('ready');
     expect(getEventListeners(stop.signal, 'abort')).toHaveLength(0);
     stop.abort();
     ensureUserServers.mockClear();
-    expect(await waitForUserPool('3', 'tool-call', stop.signal)).toBe('aborted');
+    expect(await waitForUserPool('3', 'tool-call', 0, stop.signal)).toBe('aborted');
     expect(ensureUserServers).not.toHaveBeenCalled();
 });

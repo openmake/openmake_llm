@@ -107,7 +107,7 @@ it('E. 다시 연결해 찾은 뒤 곧바로 또 끊겨도 제 서버로', async
     const r = new ToolRouter();
     const go = async () => String(((await r.executeTool(KEY, {}, USER)).content[0] as { text?: string }).text);
     expect(await go()).toBe(A);
-    await pool.remove('3', 'mcp_a');
+    await pool.remove('3', 'mcp_a', pool.get('3', 'mcp_a')!);
     expect(await go()).toBe(A);
 });
 it('F. 삭제된 서버라 계속 불확실해도 풀 보장은 반복되지 않는다', async () => {

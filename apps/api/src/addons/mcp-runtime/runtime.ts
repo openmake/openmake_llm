@@ -17,6 +17,8 @@ import { MCP_SETTINGS_PATH } from '../../config/mcp-oauth';
 import { McpCatalogRepository } from './data/mcp-catalog-repository';
 import { McpServerNameRepository } from './data/mcp-server-name-repository';
 import { parseConnectError } from './connect-error';
+import { failureTextFor } from './connect-error-view';
+import { releaseClock } from './release-clock';
 import { getUnifiedMCPClient } from './index';
 import { getLifecycleSupervisor } from './lifecycle-supervisor';
 import { runWithElicitationContext } from './elicitation-bridge';
@@ -148,7 +150,7 @@ export const mcpToolRuntime: ToolRuntime = {
     async callUserServerTool(userId: string, serverId: string, toolName: string, args: Record<string, unknown>): Promise<MCPToolResult | null> {
         const sv = getLifecycleSupervisor();
         if (!sv) return null;
-        const client = await sv.spawnUserServer(userId, serverId);
+        const client = await sv.spawnUserServer(userId, serverId, releaseClock.now());
         return client.callTool(toolName, args);
     },
 
@@ -185,24 +187,21 @@ export const mcpToolRuntime: ToolRuntime = {
     async releaseServers(userId: string, serverIds: readonly string[]): Promise<number> {
         const sv = getLifecycleSupervisor();
         const registry = getUnifiedMCPClient().getServerRegistry();
-        let closed = 0;
-        for (const id of serverIds) {
-            try {
-                if (await sv?.killUserServer(userId, id)) closed++;
-                if (registry.getClient(id)) {
-                    await registry.disconnectServer(id);
-                    closed++;
-                }
-            } catch (e) {
-                logger.warn(`releaseServers: ${id} 정리 실패`, e);
-            }
-        }
-        return closed;
+        // 모두 함께 시작한다 — 해제 번호가 첫 기다림 전에 오른다. 차례로 하면 기다리는 사이 새로 시작한 연결까지 멈춘다.
+        const closed = await Promise.all(serverIds.flatMap((id) => [
+            sv?.killUserServer(userId, id),
+            registry.getClient(id) ? registry.disconnectServer(id).then(() => true) : false,
+        ].map((closing) => Promise.resolve(closing).catch((e: unknown) => { logger.warn(`releaseServers: ${id} 정리 실패`, e); return false; }))));
+        return closed.filter(Boolean).length;
     },
 
-    async connectServers(userId: string, serverIds: readonly string[]): Promise<void> {
+    releaseMark: () => releaseClock.now(),
+
+    async connectServers(userId: string, serverIds: readonly string[], since: number, changedIds: readonly string[] = []): Promise<void> {
         const sv = getLifecycleSupervisor();
         if (!sv) return;
+        const marks = new Map<string, number>();
+        await Promise.all(changedIds.map(async (id) => { marks.set(id, await sv.resetUserServer(userId, id, since)); }));
         // 꺼 둔 서버는 띄우지 않는다
         const own = await new McpCatalogRepository(getPool()).getOwnedServers(userId, serverIds);
         for (const { id } of own.filter((s) => s.status === 'active' && s.enabled)) {
@@ -210,13 +209,13 @@ export const mcpToolRuntime: ToolRuntime = {
             const attempt = Symbol(id);
             connecting.set(key, attempt);
             // 실패는 서버별 기록(mcp_server_instances)에 남고 describeServers 가 읽는다
-            void sv.spawnUserServer(userId, id)
+            void sv.spawnUserServer(userId, id, marks.get(id) ?? since)
                 .catch((e) => logger.warn(`connectServers: ${id} 연결 실패 — ${e instanceof Error ? e.message : String(e)}`))
                 .finally(() => { if (connecting.get(key) === attempt) connecting.delete(key); });
         }
     },
 
-    async describeServers(userId: string, serverIds: readonly string[]): Promise<McpServerConnection[]> {
+    async describeServers(userId: string, serverIds: readonly string[], role = 'user'): Promise<McpServerConnection[]> {
         const repo = new McpCatalogRepository(getPool());
         const own = await repo.getOwnedServers(userId, serverIds);
         const errors = await repo.getLatestConnectErrors(userId, own.map((s) => s.id));
@@ -229,9 +228,10 @@ export const mcpToolRuntime: ToolRuntime = {
             if (s.status !== 'active' || !s.enabled) return { ...base, state: 'disabled', managePath: MCP_SETTINGS_PATH };
             const failure = parseConnectError(errors.get(s.id)?.message);
             if (!failure) return { ...base, state: 'off' };
+            const text = failureTextFor({ id: userId, role }, { user_id: userId, visibility: s.visibility }, failure);
             return failure.code === 'auth_required'
                 ? { ...base, state: 'needs_sign_in', signInPath: `/api/mcp/servers/${encodeURIComponent(s.id)}/oauth/start` }
-                : { ...base, state: 'failed', errorCode: failure.code, error: failure.message };
+                : { ...base, state: 'failed', errorCode: failure.code, ...(text !== null && { error: text }) };
         });
     },
 
@@ -239,8 +239,7 @@ export const mcpToolRuntime: ToolRuntime = {
         return new McpServerNameRepository(getPool()).locate(userId, names);
     },
 
-    async disposeServers(userId: string, serverIds: readonly string[]): Promise<void> {
-        await this.releaseServers(userId, serverIds);
+    async disposeServers(_userId: string, serverIds: readonly string[]): Promise<void> {
         // 서버별 캐시 볼륨 — 그 서버만 쓰고, 지우지 않으면 주인 없이 남는다
         for (const id of serverIds) await removeSandboxCacheVolume(id).catch((e) => logger.warn(`disposeServers: ${id} 캐시 볼륨 정리 실패`, e));
         // 동봉 파일을 펼친 폴더 — DB 행은 서버와 함께 지워졌다

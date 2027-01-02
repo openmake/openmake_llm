@@ -30,10 +30,20 @@ describe('UserMCPPool', () => {
     test('remove 후 get 은 undefined', async () => {
         const pool = new UserMCPPool();
         const disc = jest.fn().mockResolvedValue(undefined);
-        pool.add('u-1', 's-1', mkClient(disc));
-        await pool.remove('u-1', 's-1');
+        const client = mkClient(disc);
+        pool.add('u-1', 's-1', client);
+        await pool.remove('u-1', 's-1', client);
         expect(pool.get('u-1', 's-1')).toBeUndefined();
         expect(disc).toHaveBeenCalledTimes(1);
+    });
+
+    test('remove 는 그 자리에 다른 연결이 있으면 건드리지 않는다', async () => {
+        const pool = new UserMCPPool();
+        const [oldDisc, newDisc] = [jest.fn(), jest.fn()];
+        const [old, fresh] = [mkClient(oldDisc), mkClient(newDisc)];
+        pool.add('u-1', 's-1', fresh);
+        await pool.remove('u-1', 's-1', old);
+        expect([pool.get('u-1', 's-1') === fresh, oldDisc.mock.calls.length, newDisc.mock.calls.length]).toEqual([true, 0, 0]);
     });
 
     test('forUser 는 해당 사용자의 모든 client iterate', () => {
@@ -74,8 +84,9 @@ describe('UserMCPPool', () => {
     test('disconnect 가 실패해도 풀에서는 제거', async () => {
         const pool = new UserMCPPool();
         const disc = jest.fn().mockRejectedValue(new Error('boom'));
-        pool.add('u-1', 's-1', mkClient(disc));
-        await pool.remove('u-1', 's-1');
+        const client = mkClient(disc);
+        pool.add('u-1', 's-1', client);
+        await pool.remove('u-1', 's-1', client);
         expect(pool.get('u-1', 's-1')).toBeUndefined();
         expect(disc).toHaveBeenCalled();
     });

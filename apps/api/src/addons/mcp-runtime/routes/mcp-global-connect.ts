@@ -19,8 +19,12 @@ import { connectFailure } from '../connect-error';
 import { McpServerDisabledError } from '../server-disabled.error';
 import type { MCPConnectionStatus, MCPTransportType } from '../../../tool-contract/types';
 
-/** 연결 후 registry 상태를 돌려준다. 서버 row 가 없으면 null (호출자가 404). */
-export async function connectGlobalServer(id: string): Promise<MCPConnectionStatus | null | undefined> {
+/**
+ * 연결 후 registry 상태를 돌려준다. 서버 row 가 없으면 null (호출자가 404).
+ * @param since 서버를 처음 조회하기 전의 해제 번호 — 읽는 동안 지우거나 바꾼 서버를 옛 설정으로 띄우지 않는다
+ */
+export async function connectGlobalServer(id: string, since: number): Promise<MCPConnectionStatus | null | undefined> {
+    const registry = getUnifiedMCPClient().getServerRegistry();
     const db = getUnifiedDatabase();
     const server = await new McpServerRepository(db.getPool()).getMcpServerById(id);
     if (!server) return null;
@@ -28,7 +32,6 @@ export async function connectGlobalServer(id: string): Promise<MCPConnectionStat
 
     const decryptedEnv = await new McpCatalogRepository(db.getPool()).decryptEnvForSpawn(id);
 
-    const registry = getUnifiedMCPClient().getServerRegistry();
     await registry.connectServer(id, {
         id: server.id,
         name: server.name,
@@ -42,6 +45,6 @@ export async function connectGlobalServer(id: string): Promise<MCPConnectionStat
         enabled: server.enabled,
         created_at: server.created_at,
         updated_at: server.updated_at,
-    }).catch((e: unknown) => { throw connectFailure(e, { remote: server.transport_type !== 'stdio' }); });
+    }, since).catch((e: unknown) => { throw connectFailure(e, { remote: server.transport_type !== 'stdio' }); });
     return registry.getServerStatus(id);
 }

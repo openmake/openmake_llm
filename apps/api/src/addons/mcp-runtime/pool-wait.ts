@@ -21,22 +21,23 @@ export class ServerStillStartingError extends Error {
 }
 
 /** 사용자 MCP 풀 보장 — supervisor 가 없으면(부팅 전·테스트) no-op, 실패는 도구 실패로 이어지게 삼킨다 */
-async function startUserPool(userId: string, reason: string): Promise<void> {
+async function startUserPool(userId: string, reason: string, since: number): Promise<void> {
     const { getLifecycleSupervisor } = await import('./lifecycle-supervisor');
     try {
-        await getLifecycleSupervisor()?.ensureUserServers(userId, reason);
+        await getLifecycleSupervisor()?.ensureUserServers(userId, reason, { since });
     } catch (e) {
         logger.warn(`사용자 MCP 풀 보장 실패 u=${userId} (${reason}): ${e instanceof Error ? e.message : String(e)}`);
     }
 }
 
-export async function waitForUserPool(userId: string, reason: string, signal?: AbortSignal): Promise<PoolWait> {
+/** `since` 는 이 호출을 시작할 때의 해제 번호 — 그 뒤에 해제한 서버는 띄우지 않는다 */
+export async function waitForUserPool(userId: string, reason: string, since: number, signal?: AbortSignal): Promise<PoolWait> {
     if (signal?.aborted) return 'aborted'; // 이미 끊은 호출 때문에 서버를 띄우지 않는다
     let timer: NodeJS.Timeout | undefined;
     let onAbort: (() => void) | undefined;
     try {
         return await Promise.race([
-            startUserPool(userId, reason).then((): PoolWait => 'ready'),
+            startUserPool(userId, reason, since).then((): PoolWait => 'ready'),
             new Promise<PoolWait>((resolve) => {
                 timer = setTimeout(() => {
                     logger.warn(`사용자 MCP 서버가 아직 시작하는 중이라 더 기다리지 않는다 u=${userId} (${reason})`);

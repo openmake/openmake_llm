@@ -1783,7 +1783,8 @@
     "status": {
       "connected": "已连接",
       "degraded": "降级",
-      "disconnected": "已断开"
+      "disconnected": "已断开",
+      "connecting": "连接中"
     },
     "disconnect": "断开",
     "reconnect": "重新连接",
@@ -1887,7 +1888,14 @@
         "unknown": "此服务器声明了 OpenMake 无法识别的 MCP 扩展。服务器的基本工具仍可正常使用。"
       }
     },
-    "dismissNotice": "关闭"
+    "dismissNotice": "关闭",
+    "startPhase": {
+      "waiting_install": "正在等待安装。可能需要几分钟。",
+      "installing": "正在安装。可能需要几分钟。"
+    },
+    "previousFailure": "上次失败：",
+    "connectFailed": "无法连接",
+    "connectInterrupted": "未收到连接请求的响应。已重新读取当前状态。"
   },
   "mcpCatalog": {
     "pageTitle": "MCP 目录",

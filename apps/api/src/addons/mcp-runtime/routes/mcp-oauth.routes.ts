@@ -26,6 +26,7 @@ import { McpCatalogRepository } from '../data/mcp-catalog-repository';
 import { McpOAuthRepository } from '../data/mcp-oauth-repository';
 import { McpOAuthProvider, consumeMcpOAuthState } from '../oauth-provider';
 import { getLifecycleSupervisor } from '../lifecycle-supervisor';
+import { releaseClock } from '../release-clock';
 import { createPinnedFetch } from '../../../security/ssrf-guard';
 import { EXTENSION_REMOTE_MCP_CODES } from '../../../runtime-ports/extension-remote-mcp';
 import { canStartStopServer } from './mcp-visibility';
@@ -113,6 +114,7 @@ mcpOAuthRouter.get('/oauth/callback', requireAuth, asyncHandler(async (req: Requ
     }
     if (!code || !state) { res.redirect(returnTo('error', { reason: 'missing_code_or_state' })); return; }
 
+    const since = releaseClock.now(); // 첫 조회 전 — 토큰을 바꾸는 동안 사용자가 해제하면 다시 연결하지 않는다
     const record = await consumeMcpOAuthState(state);
     if (!record) { res.redirect(returnTo('error', { reason: 'state_expired' })); return; }
     // 🔒 state 를 만든 사용자만 콜백을 완료할 수 있다
@@ -133,8 +135,7 @@ mcpOAuthRouter.get('/oauth/callback', requireAuth, asyncHandler(async (req: Requ
         // 토큰이 생겼으니 곧바로 연결해 본다 — 실패해도 로그인 자체는 성공이라 리디렉트는 ok
         const supervisor = getLifecycleSupervisor();
         if (supervisor) {
-            await supervisor.killUserServer(record.userId, server.id).catch(() => { /* 없으면 무시 */ });
-            await supervisor.spawnUserServer(record.userId, server.id).catch((e: unknown) =>
+            await supervisor.resetUserServer(record.userId, server.id, since).then((own) => supervisor.spawnUserServer(record.userId, server.id, own)).catch((e: unknown) =>
                 logger.warn(`OAuth 후 재연결 실패 s=${server.id}: ${classifyConnectError(e).message}`));
         }
         res.redirect(returnTo('ok', { item: server.id, server: server.name }));
