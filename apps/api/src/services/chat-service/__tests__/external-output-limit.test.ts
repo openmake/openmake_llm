@@ -134,11 +134,6 @@ it('API 의 답이 본문 없이 길이로 끝나면 안내 없이 비운 채 �
     expect(external.requests).toHaveLength(1);
 });
 
-it('길이로 끝난 답에 닫히지 않은 추론이 남으면 저장할 답에서 빼고 까닭을 알린다', async () => {
-    externalReply = () => reply(content('앞 답\n<think>아직 생각하는'), length);
-    expect(await run().out).toMatch(/^앞 답\n\n답이 길이 상한에/);
-});
-
 it('본문 없이 끝나도 다시 묻지 않고 까닭을 보인다', async () => {
     externalReply = () => reply(sseChunk({ role: 'assistant' }), length);
     const out = await run().out;

@@ -23,6 +23,7 @@ jest.mock('../../config/model-pool', () => ({ ...jest.requireActual('../../confi
 
 import { MODEL_CALL_LIMITS } from '../../config/runtime-limits-model-call';
 import { LLMClient } from '../client';
+import { estimateMessageTokens, estimateTokens } from '../model-pool';
 import type { ModelOptions, ToolDefinition } from '../types';
 
 const DEFAULTS = { ...MODEL_CALL_LIMITS };
@@ -30,11 +31,13 @@ const sse = (delta: unknown, finish: string | null = null): string =>
     `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', model: 'm', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
 let body: { max_tokens?: number; stream?: boolean } = {};
 let answer: (res: ServerResponse) => void = () => undefined;
+let refused = false;
 const server = createServer((req, res) => {
     let raw = '';
     req.on('data', (d: Buffer) => { raw += d.toString(); });
     req.on('end', () => {
         body = JSON.parse(raw) as typeof body;
+        if (refused) { res.writeHead(400, { 'content-type': 'application/json' }); res.end('{"error":{"message":"no"}}'); return; }
         if (body.stream) { res.writeHead(200, { 'content-type': 'text/event-stream' }); answer(res); return; }
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ id: 'x', object: 'chat.completion', model: 'm', choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] }));
@@ -42,7 +45,7 @@ const server = createServer((req, res) => {
 });
 beforeAll(async () => { server.listen(0, '127.0.0.1'); await once(server, 'listening'); });
 afterAll(() => { server.closeAllConnections(); server.close(); });
-beforeEach(() => { Object.assign(MODEL_CALL_LIMITS, DEFAULTS); context = 200_000; jest.clearAllMocks(); answer = (res) => { res.end(`${sse({ content: 'ok' })}${sse({}, 'stop')}data: [DONE]\n\n`); }; });
+beforeEach(() => { Object.assign(MODEL_CALL_LIMITS, DEFAULTS); context = 200_000; refused = false; jest.clearAllMocks(); answer = (res) => { res.end(`${sse({ content: 'ok' })}${sse({}, 'stop')}data: [DONE]\n\n`); }; });
 
 const ask = (options: ModelOptions | undefined, stream: boolean, text = 'q', tools?: ToolDefinition[]) =>
     new LLMClient({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, model: 'm', timeout: 10_000 })
@@ -54,11 +57,22 @@ describe.each([['흘려 받는', true], ['한 번에 받는', false]])('%s 요�
         ['더 큰 값은 상한까지', { num_predict: 90_000 }, 200_000, 40_000],
         ['더 작은 값은 그대로', { num_predict: 300 }, 200_000, 300],
         ['문맥을 모르면 싣지 않는다', undefined, undefined, undefined],
-        ['남은 자리가 거의 없으면 싣지 않는다', undefined, 1_500, undefined],
     ])('%s', async (_what, options, known, expected) => {
         context = known;
         await ask(options, stream);
         expect([body.stream ?? false, body.max_tokens]).toEqual([stream, expected]);
+    });
+
+    it('부른 쪽의 작은 값은 남은 자리까지만 줄고, 입력만으로 문맥이 찼으면 그대로 간다', async () => {
+        context = 32_768;
+        const room = (text: string): number => 32_768 - 1024 - estimateMessageTokens([{ role: 'user', content: text }]) - estimateTokens('[[],[]]');
+        let text = 'word '.repeat(10_000);
+        while (room(text) > 1_744) text += 'word ';
+        await ask({ num_predict: 2_000 }, stream, text);
+        expect(body.max_tokens).toBe(room(text));
+        expect(body.max_tokens).toBeGreaterThan(1_700);
+        await ask({ num_predict: 2_000 }, stream, text + 'word '.repeat(5_000));
+        expect(body.max_tokens).toBe(2_000);
     });
 
     it('도구 정의도 입력으로 보고 남은 자리를 센다', async () => {
@@ -130,6 +144,26 @@ describe('받은 양의 기록은 어떻게 끝나도 한 번만 맺는다', () 
     it('조용해진 호출 — 무응답 감시가 끊는다', async () => {
         answer = (res) => { res.write(sse({ content: '앞부분' })); };
         expect(await chat({ stall: { firstChunkMs: 100, idleMs: 100 } })).toBe('UPSTREAM_TIMEOUT');
+        expect(tallied.end.mock.calls).toEqual([['cut']]);
+    });
+
+    it('상류가 거절한 호출은 실패로 한 번 맺는다', async () => {
+        refused = true;
+        expect(await chat()).not.toBe('stop');
+        expect(tallied.end.mock.calls).toEqual([['failed']]);
+    });
+
+    it('붙들어 둔 글의 조각에서도 무응답 감시를 새로 재고, 받은 양을 적고, 상한을 센다', async () => {
+        MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS = 200;
+        answer = (res) => {
+            res.write(sse({ reasoning_content: '음' }) + sse({ content: '<tool_call>' }) + sse({ content: '<function=write>' }));
+            const timer = setInterval(() => { res.write(sse({ content: '붙들어 둔 글 '.repeat(20) })); }, 30);
+            res.on('close', () => clearInterval(timer));
+        };
+        const startedAt = Date.now();
+        expect(await chat({ stall: { firstChunkMs: 200, idleMs: 200 } })).toBe('length'); // 세지 않으면 끝나지 않고, 새로 재지 않으면 200ms 에 무응답이다
+        expect(Date.now() - startedAt).toBeGreaterThan(300);
+        expect(tallied.note.mock.calls.filter(([, held]) => held === true).length).toBeGreaterThan(5);
         expect(tallied.end.mock.calls).toEqual([['cut']]);
     });
 });

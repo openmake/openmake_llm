@@ -287,7 +287,7 @@ export class LLMClient {
         const stall = advancedOptions?.stall && {
             ...defaultStallLimits({ external: this.config.quotaExempt === true, inputTokens: estimateMessageTokens(effectiveMessages) }), ...advancedOptions.stall,
         };
-        const limiter = createCallLimiter({ model: poolDecision.model, signal: advancedOptions?.signal, maxMs: advancedOptions?.maxCallMs, capSent: effectiveOptions?.num_predict !== undefined });
+        const limiter = createCallLimiter({ model: poolDecision.model, signal: advancedOptions?.signal, maxMs: advancedOptions?.maxCallMs, sentCap: effectiveOptions?.num_predict });
         const tally = onToken ? createStreamTally({ model: poolDecision.model, requestClass: advancedOptions?.requestClass }) : undefined;
         return withSpan(
             'llm-client',

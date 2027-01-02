@@ -74,9 +74,3 @@ const CUT_TAG = /<\/?t(?:h(?:i(?:nk?)?)?)?$/i;
 export function mentionsReasoningTag(text: string): boolean {
     return TAG.test(text) || CUT_TAG.test(text);
 }
-
-/** 닫히지 않은 여는 태그 — 뒤에 닫는 태그가 하나도 없다. 백틱 바로 뒤의 것은 태그를 말하는 글이다 */
-const UNCLOSED = /(?<!`)<think>(?![\s\S]*<\/think>)[\s\S]*$/i;
-
-/** PURE: 길이로 끝난 답에서 쓰다 만 추론을 뺀다 — 닫히지 않은 여는 태그부터 끝까지. 추론을 본문에 섞어 보내는 외부 모델용이다 */
-export const withoutUnfinishedReasoning = (content: string): string => content.replace(UNCLOSED, '').trimEnd();

@@ -22,11 +22,12 @@ describe('요청에 싣는 출력 상한', () => {
         ['문맥에 남은 자리가 더 작으면 그만큼만', undefined, { ...at, inputTokens: (): number => 130_000 }, 200_000 - 1024 - 162_500],
         ['부른 쪽의 값도 남은 자리까지만', { num_predict: 38_000 }, { ...at, inputTokens: (): number => 130_000 }, 200_000 - 1024 - 162_500],
         ['남은 자리를 장담할 수 없을 만큼 길면 모델을 고를 때 남겨 둔 몫만', undefined, { ...at, inputTokens: (): number => 170_000 }, 16_384],
-        ['남은 자리가 최소값과 같으면 그만큼', undefined, { ...at, inputTokens: (): number => 200_000 - 1024 - 4096 }, 4096],
-        ['남은 자리가 최소값보다 작으면 싣지 않는다', undefined, { ...at, inputTokens: (): number => 200_000 - 1024 - 4095 }, undefined],
-        ['남은 자리가 없어도 싣지 않는다', undefined, { ...at, inputTokens: (): number => 300_000 }, undefined],
-        ['부른 쪽의 값이 그 자리보다 커도 싣지 않는다', { num_predict: 8_000, temperature: 0.1 }, { ...at, inputTokens: (): number => 196_000 }, undefined],
+        ['남은 자리가 아주 작아도 그만큼', undefined, { ...at, inputTokens: (): number => 200_000 - 1024 - 1 }, 1],
+        ['부른 쪽의 작은 값도 지우지 않고 남은 자리까지 줄인다', { num_predict: 2_000, temperature: 0.1 }, { external: false, contextTokens: 32_768, inputTokens: (): number => 30_000 }, 1_744],
         ['부른 쪽의 값이 그 자리에 들어가면 그대로', { num_predict: 500 }, { ...at, inputTokens: (): number => 196_000 }, 500],
+        ['입력만으로 찼으면 부른 쪽의 값 그대로', { num_predict: 2_000 }, { ...at, inputTokens: (): number => 200_000 - 1024 }, 2_000],
+        ['입력만으로 찼어도 공통 상한은 넘지 않는다', { num_predict: 90_000 }, { ...at, inputTokens: (): number => 300_000 }, 40_000],
+        ['입력만으로 찼고 정하지 않았으면 채우지 않는다', undefined, { ...at, inputTokens: (): number => 300_000 }, undefined],
         ['그때도 더 작은 값은 그대로', { num_predict: 500 }, { ...at, inputTokens: (): number => 170_000 }, 500],
     ] as const)('%s', (_name, options, p, expected) => {
         const out = withOutputCap(options, p);
@@ -61,13 +62,14 @@ describe('받은 글의 출력 어림', () => {
     });
     it('상한을 상류에 보냈으면 상류가 지키지 않을 때만 어림으로 끝낸다', () => {
         const { MAX_OUTPUT_TOKENS: max } = MODEL_CALL_LIMITS;
-        const ends = (capSent: boolean, tokens: number): string | undefined => {
-            const limiter = createCallLimiter({ model: 'm', capSent });
+        const ends = (sentCap: number | undefined, tokens: number): string | undefined => {
+            const limiter = createCallLimiter({ model: 'm', sentCap });
             limiter.note({ content: Array.from({ length: tokens }, (_, i) => String(i)).join('').slice(0, tokens * 4) });
             limiter.dispose();
             return limiter.end();
         };
-        expect([ends(false, max * 1.1), ends(true, max * 1.1), ends(true, max * 1.6)]).toEqual(['length', undefined, 'length']);
+        expect([ends(undefined, max * 1.1), ends(max, max * 1.1), ends(max, max * 1.6)]).toEqual(['length', undefined, 'length']);
+        expect([ends(2_000, 2_900), ends(2_000, 4_500)]).toEqual([undefined, 'length']); // 부른 쪽이 정한 작은 값을 기준으로 본다
     });
     it('거둔 뒤에는 끝내지 않는다 — 다른 까닭이 먼저다', () => {
         const limiter = createCallLimiter({ model: 'm' });
@@ -146,7 +148,7 @@ describe('상한 없이 나가는 길이 없다', () => {
     });
     /**
      * 시간 상한만 걸리는 길 — 출력 길이를 적지 않는 곳이다. 문맥을 아는 내부 모델이면 LLMClient 가 상한을 채우고, 흘려 받으면 받으면서 센다.
-     * 외부 모델이나 문맥을 모르는 모델(문맥에 남은 자리가 거의 없을 때도)에 한 번에 받으면 길이는 상류의 한도에 맡기고 시간만 본다.
+     * 외부 모델이나 문맥을 모르는 모델(입력만으로 문맥이 찼을 때도)에 한 번에 받으면 길이는 상류의 한도에 맡기고 시간만 본다.
      */
     it('시간 상한만 걸릴 수 있는 길은 정해져 있다', () => {
         const count = (f: string, what: RegExp): number => (read(f).match(what) ?? []).length;

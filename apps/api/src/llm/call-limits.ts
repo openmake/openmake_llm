@@ -25,8 +25,8 @@ const INPUT_ESTIMATE_SCALE = 1.25;
 
 /**
  * PURE: 요청에 실을 출력 상한 — 부른 쪽의 값, 공통 상한, 문맥에 남은 자리 가운데 가장 작은 것.
- * 남은 자리가 출력 최소값(MODEL_POOL_CONFIG.minOutputTokens)보다 작으면 싣지 않는다 — 남은 자리보다 큰 값을 청하지 않고, 받으면서 센다(createCallLimiter).
- * 외부 공급자에는 모델마다 받는 한도가 달라 부른 쪽이 정한 값만 줄이고, 정하지 않았으면 받으면서 센다. 문맥을 모르는 모델도 같다.
+ * 입력 어림만으로 문맥이 찼으면 남은 자리는 보지 않는다: 부른 쪽의 값은 공통 상한까지만 줄여 싣고, 정하지 않았으면 싣지 않는다.
+ * 외부 공급자에는 모델마다 받는 한도가 달라 부른 쪽이 정한 값만 줄이고, 정하지 않았으면 받으면서 센다(createCallLimiter). 문맥을 모르는 모델도 같다.
  *
  * **시간 상한만 걸리는 길**: 싣지 않은 호출을 한 번에 받으면 셀 조각이 없어 길이는 상류의 한도에 맡긴다.
  */
@@ -37,11 +37,10 @@ export function withOutputCap(
     if (cap <= 0) return options;
     const asked = options?.num_predict;
     const known = !p.external && p.contextTokens ? p.contextTokens : undefined;
-    if (known === undefined && asked === undefined) return options;
-    const room = known === undefined ? Infinity : roomFor(known, p.inputTokens());
-    const most = Math.min(asked ?? cap, cap, room);
-    if (most === asked) return options;
-    return { ...options, num_predict: most === room && room < MODEL_POOL_CONFIG.minOutputTokens ? undefined : most };
+    const room = known === undefined ? 0 : roomFor(known, p.inputTokens());
+    if (room <= 0 && asked === undefined) return options;
+    const most = Math.min(asked ?? cap, cap, room > 0 ? room : Infinity);
+    return most === asked ? options : { ...options, num_predict: most };
 }
 
 /** PURE: 요청에 항상 상한을 싣는 공급자의 값 — 공통 상한까지만 */
@@ -105,12 +104,15 @@ export interface CallLimiter {
 
 /** 상류에 상한을 보냈으면 상류가 정확히 끝낸다 — 그때의 어림은 상류가 지키지 않을 때만 걸리게 넉넉히 둔다 */
 const SENT_CAP_SLACK = 1.5;
+/** 짧은 상한에서는 어림이 더 크게 어긋난다(구분선이 많은 표 등) */
+const SENT_CAP_SLACK_TOKENS = 1_000;
 
-/** 받는 동안의 상한. maxMs 는 그 호출이 일부러 더 길게(또는 짧게) 잡은 시간, capSent 는 출력 상한을 요청에 실었는가다. */
-export function createCallLimiter(p: { model: string; signal?: AbortSignal; maxMs?: number; capSent?: boolean }): CallLimiter {
+/** 받는 동안의 상한. maxMs 는 그 호출이 일부러 더 길게(또는 짧게) 잡은 시간, sentCap 은 요청에 실은 출력 상한이다. */
+export function createCallLimiter(p: { model: string; signal?: AbortSignal; maxMs?: number; sentCap?: number }): CallLimiter {
     const controller = new AbortController();
     const maxMs = p.maxMs ?? MODEL_CALL_LIMITS.MAX_MS;
-    const maxTokens = MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS * (p.capSent ? SENT_CAP_SLACK : 1);
+    const cap = MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS;
+    const maxTokens = cap > 0 && p.sentCap !== undefined ? p.sentCap * SENT_CAP_SLACK + SENT_CAP_SLACK_TOKENS : cap;
     const startedAt = Date.now();
     const tails: Record<DeltaChannel, { text: string; unchecked: number }> = {
         reasoning: { text: '', unchecked: 0 }, content: { text: '', unchecked: 0 }, tool: { text: '', unchecked: 0 },

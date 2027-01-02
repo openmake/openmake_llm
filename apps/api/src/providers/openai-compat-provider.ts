@@ -18,7 +18,6 @@ import { guardedProviderFetch } from '../llm/execution-policy';
  */
 import { cappedMaxTokens, createCallLimiter, limitMetrics, noAnswerInTime } from '../llm/call-limits';
 import { deltaParts } from '../llm/stream-delta';
-import { withoutUnfinishedReasoning } from '../llm/reasoning-tag-parser';
 import OpenAI from 'openai';
 import {
     IProvider,
@@ -373,7 +372,8 @@ export class OpenAICompatProvider implements IProvider {
         opts.abortSignal?.addEventListener('abort', onAbort);
 
         // 무응답 시한·진단 로그는 external-stream-monitor — aborted 플래그는 종전대로 opts.abortSignal 만 본다.
-        const limiter = createCallLimiter({ model: opts.modelId, signal: opts.abortSignal, capSent: true });
+        const maxTokens = cappedMaxTokens(opts.maxTokens ?? DEFAULT_MAX_TOKENS);
+        const limiter = createCallLimiter({ model: opts.modelId, signal: opts.abortSignal, sentCap: maxTokens });
         const monitor = createExternalStreamMonitor({
             providerId: this.id, modelId: opts.modelId, via: this.modelPrefix ? 'gateway' : 'direct',
             callerSignal: limiter.signal,
@@ -416,7 +416,7 @@ export class OpenAICompatProvider implements IProvider {
                 messages,
                 stream: true as const,
                 stream_options: { include_usage: true },
-                max_tokens: cappedMaxTokens(opts.maxTokens ?? DEFAULT_MAX_TOKENS),
+                max_tokens: maxTokens,
                 ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
                 ...(tools ? { tools } : {}),
                 ...(tools && sendableChoice ? { tool_choice: sendableChoice } : {}),
@@ -566,7 +566,7 @@ export class OpenAICompatProvider implements IProvider {
             callbacks.onUsage?.(usage);
 
             return {
-                content: !aborted && (limitedBy || upstreamFinishReason === 'length') ? withoutUnfinishedReasoning(content) : content,
+                content,
                 ...(toolCalls.length > 0 ? { toolCalls } : {}),
                 ...(reasoningDetails.length > 0 ? { reasoningDetails } : {}),
                 ...(upstreamFinishReason ? { upstreamFinishReason } : { endedEarly: true }),

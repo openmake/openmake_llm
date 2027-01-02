@@ -82,29 +82,12 @@ it('사용자가 중지한 것은 길이로 끝난 것이 아니다', async () =
     expect([out.finishReason, out.usage.ended_by]).toEqual(['aborted', undefined]);
 });
 
-describe('길이로 끝난 외부 답의 추론 태그', () => {
-    const done = (finish: string) => sse({ id: 'x', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [{ index: 0, delta: {}, finish_reason: finish }] }) + 'data: [DONE]\n\n';
-    const answer = async (text: string, finish: string) => {
-        const stop = new AbortController();
-        lines = (i) => (i === 0 ? delta({ content: text }) + done(finish) : '');
-        const out = await compat().streamChat({ messages: [{ role: 'user', content: 'q' }], modelId: 'm', abortSignal: stop.signal }, {});
-        return out.content;
-    };
-    it.each([
-        ['닫히지 않은 태그부터 뺀다', '앞 답\n<think>생각하는', 'length', '앞 답'],
-        ['추론만 왔으면 비운다', '<think>생각하는', 'length', ''],
-        ['닫힌 뒤 다시 연 것만 뺀다', '<think>가</think>답 <think>나', 'length', '<think>가</think>답'],
-        ['닫힌 태그는 그대로', '<think>가</think>답', 'length', '<think>가</think>답'],
-        ['코드로 적은 태그는 그대로', '태그는 `<think>` 입니다', 'length', '태그는 `<think>` 입니다'],
-        ['끝까지 온 답은 그대로', '앞 답\n<think>생각하는', 'stop', '앞 답\n<think>생각하는'],
-    ])('%s', async (_name, text, finish, expected) => { expect(await answer(text, finish)).toBe(expected); });
-
-    it('공통 상한이 끝낸 답도 같다', async () => {
-        MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS = 30;
-        lines = (i) => delta({ content: i === 0 ? '앞 답 <think>' : `생각 ${i} ` });
-        const out = await compat().streamChat({ messages: [{ role: 'user', content: 'q' }], modelId: 'm' }, {});
-        expect([out.finishReason, out.content]).toEqual(['length', '앞 답']);
-    });
+it('외부 모델이 청한 길이를 지키지 않으면 그 길이를 기준으로 끊는다', async () => {
+    lines = (i) => delta({ content: `글 ${i} `.repeat(100) });
+    const out = await compat().streamChat({ messages: [{ role: 'user', content: 'q' }], modelId: 'm', maxTokens: 300 }, {});
+    expect(out.finishReason).toBe('length');
+    expect(out.usage.estimated_output_tokens).toBeGreaterThan(300);
+    expect(out.usage.estimated_output_tokens).toBeLessThan(3_000);
 });
 
 it('ChatGPT — 길이로 끝나면 완료가 확인된 호출만 온전하다', async () => {
