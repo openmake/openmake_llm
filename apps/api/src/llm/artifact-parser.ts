@@ -383,6 +383,19 @@ export function stripArtifactMarkup(raw: string): { content: string; artifactIds
     return { content, artifactIds };
 }
 
+/** 글이 아티팩트 안에서 끝났는가 — 닫는 태그가 아직 오지 않았다 */
+export function hasOpenArtifact(raw: string): boolean {
+    let open = 0;
+    const parser = new ArtifactStreamParser({
+        onContent: () => { /* 글은 보지 않는다 */ },
+        onArtifactStart: () => { open += 1; },
+        onArtifactChunk: () => { /* 본문은 보지 않는다 */ },
+        onArtifactEnd: () => { open -= 1; },
+    });
+    parser.feed(`${raw}\n`); // 마지막 줄의 태그가 코드 안인지 정해지게 줄을 끝낸다. flush 는 열린 것도 닫으므로 부르지 않는다
+    return open > 0;
+}
+
 /**
  * 화면(스트리밍 파서)이 아티팩트로 연 태그의 메타 — 닫힘과 무관하고 코드 안 예시는 빠진다.
  * extractedArtifactInfos 와 함께 "모델이 이미 이런 아티팩트를 냈는가" 를 볼 때 쓴다(답이 잘려 닫히지 않은 아티팩트도 낸 것으로 친다).

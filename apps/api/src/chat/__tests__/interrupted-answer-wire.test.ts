@@ -52,7 +52,9 @@ jest.mock('../../services/chat-service/thinking-summarizer', () => ({
 
 import { ChatRequestHandler } from '../request-handler';
 import type { ChatRequestParams } from '../request-handler-types';
+import { MODEL_CALL_LIMITS } from '../../config/runtime-limits-model-call';
 import { LLMClient } from '../../llm/client';
+import { getOutputLimitNotice } from '../../prompts/chat-output-limit';
 import { LocalLLMProvider } from '../../providers/local-llm-provider';
 import { streamFromExternalProvider } from '../../services/chat-service/external-fallback';
 
@@ -106,11 +108,12 @@ async function turn(received: string, how: How, thinkingMode?: boolean, extra: P
     });
     const shown: string[] = [];
     let session = '';
+    let finish: string | undefined;
     const error = await ChatRequestHandler.processChat({
         message: '안녕', model: 'm1', userContext: { authenticatedUserId: 'u1', userRole: 'user', userId: 'u1' }, clusterManager: { getBestNode: () => undefined },
         clientMessageId: 'm-1', abortSignal: abort.signal, onToken: (t: string) => { shown.push(t); }, onSessionReady: (id: string) => { session = id; }, ...extra,
-    } as unknown as ChatRequestParams).then(() => undefined, (e: Error) => e);
-    return { error, shown: shown.join(''), session, saves: mockSaveAssistant.mock.calls.map(([id, , content, , , persist, thinking, meta]) => ({ id, content, persist, thinking, interrupted: meta?.interruptedAt instanceof Date })) };
+    } as unknown as ChatRequestParams).then((out) => { finish = out.finish_reason; return undefined; }, (e: Error) => e);
+    return { error, finish, shown: shown.join(''), session, saves: mockSaveAssistant.mock.calls.map(([id, , content, , , persist, thinking, meta]) => ({ id, content, persist, thinking, interrupted: meta?.interruptedAt instanceof Date })) };
 }
 
 const CASES = [
@@ -140,6 +143,45 @@ it('사용자가 먼저 중지한 턴은 시한이 지나도 받은 글을 한 �
     const r = await turn(ROLE + text('여기까지'), 'stop');
     expect((r.error as { code?: string }).code).not.toBe('UPSTREAM_TIMEOUT');
     expect(r.saves).toEqual([{ id: 's-new-01', content: '여기까지', persist: true, thinking: undefined, interrupted: true }]);
+});
+
+it.each([
+    ['추론 필드만', field, undefined],
+    ['추론을 켠 턴에서 본문으로 흘러온 생각만', text, true],
+    ['추론을 끈 턴에서 여는 태그로 시작한 생각만', (t: string) => text(`<think>${t}`), undefined],
+])('%s 쓰다가 출력 상한에 닿으면 생각은 본문이 되지 않고 안내만 저장한다', async (_name, wrap, thinkingMode) => {
+    const before = MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS;
+    MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS = 20;
+    try {
+        const r = await turn(ROLE + wrap(Array.from({ length: 200 }, (_, i) => `생각 ${i} `).join('')), 'stall', thinkingMode);
+        expect(r.error).toBeUndefined();
+        expect(r.saves).toHaveLength(1);
+        expect(r.saves[0].content).toMatch(/^답이 길이 상한에 닿아[^\n]*$/);
+        expect(r.saves[0].interrupted).toBe(false);
+    } finally { MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS = before; }
+});
+
+it.each([
+    ['추론 필드만', field('생각'), undefined],
+    ['추론을 켠 턴에서 본문으로 흘러온 생각만', text('생각'), true],
+    ['여는 태그로 시작한 생각만', text('<think>생각'), undefined],
+])('%s 온 답을 상류가 길이로 끝내도 생각은 본문이 되지 않는다', async (_name, received, thinkingMode) => {
+    const r = await turn(`${ROLE}${received}${sse({}, 'length')}data: [DONE]\n\n`, 'done', thinkingMode);
+    expect(r.saves).toHaveLength(1);
+    expect(r.saves[0].content).toMatch(/^답이 길이 상한에 닿아[^\n]*$/);
+});
+
+it('길이로 끝난 답의 본문은 안내와 함께 저장한다', async () => {
+    const r = await turn(`${ROLE}${field('생각')}${text('여기까지')}${sse({}, 'length')}data: [DONE]\n\n`, 'done', true);
+    expect(r.saves[0].content).toMatch(/^여기까지\n\n답이 길이 상한에/);
+    expect(r.finish).toBe('length');
+});
+
+it('앞 답에 붙은 안내는 다음 턴의 모델에 보내지 않는다', async () => {
+    const history = [{ role: 'user', content: '질문' }, { role: 'assistant', content: `앞 답\n\n${getOutputLimitNotice('length', 'ko')}` }];
+    const r = await turn(`${ROLE}${text('이어서')}${DONE}`, 'done', undefined, { history } as Partial<ChatRequestParams>);
+    expect(r.finish).toBe('stop');
+    expect((mockProcessMessage.mock.calls[0][0] as { history: unknown }).history).toMatchObject([history[0], { role: 'assistant', content: '앞 답' }]);
 });
 
 it('끝까지 온 답은 그대로 저장한다', async () => {

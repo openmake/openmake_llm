@@ -7,6 +7,7 @@
  *
  * @module services/chat-service-types
  */
+import type { CallEnd } from '../llm/call-limits';
 import type { TaskSandboxApprovalPolicy } from '../config/task-sandbox';
 
 /**
@@ -123,6 +124,10 @@ export interface ChatMessageRequest {
     enabledTools?: Record<string, boolean>;
     /** 요청 중단 시그널 (SSE 연결 종료 시 사용) */
     abortSignal?: AbortSignal;
+    /** false 면 길이로 끝난 답에 안내와 닫는 글을 붙이지 않는다 — API 응답은 finish_reason 으로 알린다 */
+    limitNotice?: false;
+    /** 답이 길이로 끝났다(llm/call-limits) */
+    onAnswerLimited?: (end: CallEnd) => void;
     /**
      * 실제로 답한 모델 통지 — provider gate 해석 직후, 그리고 외부→로컬 폴백이 일어나면
      * 폴백 모델로 다시 호출된다(마지막 호출값이 실제 응답 모델).

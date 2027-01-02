@@ -10,6 +10,8 @@
  *
  * @module providers/chatgpt-oauth/responses-mapping
  */
+import { limitMetrics, type CallEnd } from '../../llm/call-limits';
+import type { DeltaChannel } from '../../llm/stream-delta';
 import type { ChatMessage, ToolDefinition, UsageMetrics } from '../../llm';
 import type { ChatStreamCallbacks, ChatStreamResult } from '../i-provider';
 import { inferImageMime } from '../../utils/image-mime';
@@ -146,6 +148,12 @@ export function toResponsesToolChoice(
 }
 
 /* ── 스트리밍 이벤트 수집 ──────────────────────────────────── */
+
+/** PURE: 이벤트 하나가 나른 글 — 통로마다 */
+export function eventParts(event: ResponsesStreamEvent): Partial<Record<DeltaChannel, string>> {
+    if (typeof event.delta !== 'string') return {};
+    return { [event.type.includes('reasoning') ? 'reasoning' : event.type.includes('function_call') ? 'tool' : 'content']: event.delta };
+}
 
 /** Responses SSE 이벤트 중 본 모듈이 소비하는 최소 형태 */
 export interface ResponsesStreamEvent {
@@ -291,11 +299,17 @@ export class ResponsesStreamCollector {
         return aborted && this.ended ? { upstreamFinishReason: calledTools ? 'tool_calls' : 'stop' } : {};
     }
 
-    finalize(callbacks: ChatStreamCallbacks, aborted: boolean): ChatStreamResult {
+    /** limited — 상한이 끝낸 답(llm/call-limits). 쓰다 만 도구 호출을 버리고 길이로 끝난 답으로 돌려준다 */
+    finalize(callbacks: ChatStreamCallbacks, aborted: boolean, limited?: { by: CallEnd; tokens: number }): ChatStreamResult {
+        if (limited && !this.ended) {
+            const usage = limitMetrics(this.usage, limited.by, limited.tokens);
+            callbacks.onUsage?.(usage);
+            return { content: this.content, ...(this.thinking ? { thinking: this.thinking } : {}), usage, finishReason: 'length' };
+        }
         const toolCalls: NonNullable<ChatStreamResult['toolCalls']> = [];
         for (const buf of this.toolBuffers.values()) {
             let args: unknown = {};
-            let invalid = this.finishReason === 'length' && !buf.jsonBuffer; // 인자가 오기 전에 출력 상한에 닿았다
+            let invalid = this.finishReason === 'length' && !buf.done; // 길이로 끝났으면 완료가 확인된 호출만 쓴다 — 인자가 읽혀도 더 올 것이 있었다
             try {
                 args = buf.jsonBuffer ? JSON.parse(buf.jsonBuffer) : {};
             } catch {

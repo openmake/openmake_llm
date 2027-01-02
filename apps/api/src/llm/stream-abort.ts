@@ -24,6 +24,9 @@ export function markAborted<T extends object>(aborted: boolean, result: T): T & 
     return aborted ? { ...result, aborted: true as const } : result;
 }
 
+/** 상한(call-limits)이 호출을 끊을 때의 까닭 — 사용자의 중지·무응답과 가른다 */
+export const CALL_LIMIT_REACHED = new DOMException('Call limit reached.', 'AbortError');
+
 interface StreamEnd { aborted?: true; metrics?: { finish_reason?: string } }
 
 /**

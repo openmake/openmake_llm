@@ -16,6 +16,8 @@ import { guardedProviderFetch } from '../llm/execution-policy';
  *
  * @module providers/openai-compat-provider
  */
+import { cappedMaxTokens, createCallLimiter, limitMetrics, noAnswerInTime } from '../llm/call-limits';
+import { deltaParts } from '../llm/stream-delta';
 import OpenAI from 'openai';
 import {
     IProvider,
@@ -366,13 +368,17 @@ export class OpenAICompatProvider implements IProvider {
         }
 
         let aborted = false;
-        opts.abortSignal?.addEventListener('abort', () => { aborted = true; });
+        const onAbort = (): void => { aborted = true; };
+        opts.abortSignal?.addEventListener('abort', onAbort);
 
         // 무응답 시한·진단 로그는 external-stream-monitor — aborted 플래그는 종전대로 opts.abortSignal 만 본다.
+        const maxTokens = cappedMaxTokens(opts.maxTokens ?? DEFAULT_MAX_TOKENS);
+        const limiter = createCallLimiter({ model: opts.modelId, signal: opts.abortSignal, sentCap: maxTokens });
         const monitor = createExternalStreamMonitor({
             providerId: this.id, modelId: opts.modelId, via: this.modelPrefix ? 'gateway' : 'direct',
-            ...(opts.abortSignal ? { callerSignal: opts.abortSignal } : {}),
+            callerSignal: limiter.signal,
         });
+        monitor.signal.addEventListener('abort', limiter.dispose, { once: true }); // 먼저 끝난 까닭 하나만 남긴다
 
         try {
             // OpenRouter provider routing — providerId === 'openrouter' 일 때만 body 의 provider 필드로 전달.
@@ -410,7 +416,7 @@ export class OpenAICompatProvider implements IProvider {
                 messages,
                 stream: true as const,
                 stream_options: { include_usage: true },
-                max_tokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
+                max_tokens: maxTokens,
                 ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
                 ...(tools ? { tools } : {}),
                 ...(tools && sendableChoice ? { tool_choice: sendableChoice } : {}),
@@ -462,7 +468,7 @@ export class OpenAICompatProvider implements IProvider {
 
             for await (const chunk of stream as unknown as AsyncIterable<CompatStreamChunk>) {
                 monitor.onChunk();
-                if (aborted) break;
+                if (aborted || limiter.end()) break;
 
                 const choice = chunk.choices?.[0];
                 if (choice?.finish_reason) upstreamFinishReason = choice.finish_reason;
@@ -497,10 +503,14 @@ export class OpenAICompatProvider implements IProvider {
                     directCostMicros = readUsageCostMicros(chunk.usage) ?? directCostMicros;
                     cachedPromptTokens = readCachedPromptTokens(chunk.usage) ?? cachedPromptTokens;
                 }
+                limiter.note(deltaParts(choice?.delta));
             }
 
             // SDK 스트림은 본문 도중 abort 를 받으면 오류 없이 끝난다 — 시한 만료면 아래 catch 에서 UPSTREAM_TIMEOUT 으로 바꾼다.
-            if (!aborted && monitor.stalled()) throw new Error('stream stalled');
+            if (!aborted && !limiter.end() && monitor.stalled()) throw new Error('stream stalled');
+            // 상한이 끝낸 답이면 쓰다 만 도구 호출을 버린다
+            const limitedBy = aborted || upstreamFinishReason ? undefined : limiter.end();
+            if (limitedBy) toolBuffers.clear();
 
             // 사고 가르개 flush — 닫힘 없이 끝난 사고·미완 여는 태그 접두를 내보낸다(가짜 도구 호출 게이트보다 먼저).
             if (thoughtSplitter) {
@@ -534,7 +544,7 @@ export class OpenAICompatProvider implements IProvider {
                 callbacks.onToolCall?.(call);
             }
             // 네이티브 tool_calls 가 없을 때만 승격 — 정상 호출과 중복 실행 방지.
-            if (toolCalls.length === 0 && pseudoFlush.toolCalls.length > 0) {
+            if (!limitedBy && toolCalls.length === 0 && pseudoFlush.toolCalls.length > 0) {
                 logger.warn(`[PseudoToolCall] 텍스트로 새어나온 툴콜 ${pseudoFlush.toolCalls.length}건 복구 — `
                     + `tools=${pseudoFlush.toolCalls.map((c) => c.name).join(',')}`);
                 for (const c of pseudoFlush.toolCalls) {
@@ -544,7 +554,7 @@ export class OpenAICompatProvider implements IProvider {
                 }
             }
 
-            const usage: UsageMetrics = {
+            const measured: UsageMetrics = {
                 prompt_tokens: promptTokens || undefined,
                 completion_tokens: completionTokens || undefined,
                 // 캐시 적중 토큰(관측용) — provider 가 주지 않으면 싣지 않는다
@@ -552,6 +562,7 @@ export class OpenAICompatProvider implements IProvider {
                 // 직접 cost (USD → micros, 반올림 정수 — DB 컬럼이 BIGINT). 음수·NaN 은 readUsageCostMicros 가 버린다.
                 ...(directCostMicros !== undefined ? { cost_usd_micros: directCostMicros } : {}),
             };
+            const usage = limitedBy ? limitMetrics(measured, limitedBy, limiter.tokens()) : measured;
             callbacks.onUsage?.(usage);
 
             return {
@@ -563,17 +574,21 @@ export class OpenAICompatProvider implements IProvider {
                 usage,
                 finishReason: aborted
                     ? 'aborted'
-                    : toolCalls.length > 0
-                        ? 'tool_calls'
-                        : 'stop',
+                    : limitedBy
+                        ? 'length'
+                        : toolCalls.length > 0
+                            ? 'tool_calls'
+                            : 'stop',
             };
         } catch (err) {
             if (aborted) {
                 throw new ProviderError('UPSTREAM_ERROR', 'OpenAI 호환 호출 중단', err);
             }
-            throw monitor.timeoutError(err) ?? mapOpenAIError(err);
+            throw limiter.end() ? noAnswerInTime(err) : monitor.timeoutError(err) ?? mapOpenAIError(err);
         } finally {
+            opts.abortSignal?.removeEventListener('abort', onAbort);
             monitor.dispose();
+            limiter.dispose();
         }
     }
 

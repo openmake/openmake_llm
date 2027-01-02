@@ -148,6 +148,8 @@ export interface ChatRequestParams {
     clusterManager: ClusterManager;
     /** 요청 중단 시그널 */
     abortSignal?: AbortSignal;
+    /** false 면 길이로 끝난 답에 안내를 붙이지 않는다 — finish_reason 으로만 알린다(OpenAI 호환 API) */
+    limitNotice?: false;
     /**
      * 클라이언트에 발급한 message id (WS 스트리밍 상관용 UUID).
      * assistant 메시지 행에 함께 저장돼 이후 피드백 신호를 그 응답에 되짚는 조인 키가 된다

@@ -15,6 +15,8 @@
  * finish_reason=length 는 기존대로 승격 + 절단 안내 — 한도 소진은 재요청해도 같다.
  */
 
+import { findLocalModel } from '../config/local-models';
+import { resolveLocalCapabilities } from '../config/model-defaults';
 import { createLogger } from '../utils/logger';
 
 const log = createLogger('ReasoningOnly');
@@ -27,6 +29,15 @@ const log = createLogger('ReasoningOnly');
 export const FALLBACK_REASONING_ONLY_NOTICE =
     '(응답 한도(max_tokens) 내에서 reasoning 단계만 완료되어 본문이 생성되지 않았습니다. ' +
     '재시도 시 더 짧게 질문하거나, 관리자에게 num_predict 증가 또는 reasoning 비활성화를 요청하세요.)';
+
+/**
+ * 길이로 끝난 답에서, 본문으로 확인되지 않은 글이 쓰다 만 추론일 수 있는가 — 그러면 답변으로 쓰지 않는다.
+ * 추론을 켤지 정하지 않은 요청에서는 추론하지 않는 모델의 글도 닫는 태그가 오기 전까지 추론으로 받아 둔다. 그 글은 본문이다.
+ */
+export function mayBeUnfinishedReasoning(t: { enableThinking: boolean | undefined; serverReasoningField: boolean; reasoningTag: boolean; model: string; providerId?: string }): boolean {
+    return t.serverReasoningField || t.reasoningTag || t.enableThinking === true || !!t.providerId
+        || resolveLocalCapabilities(t.model, findLocalModel(t.model)?.probedCapabilities).thinking;
+}
 
 interface ReasoningOnlyTurn {
     /** 요청의 chat_template_kwargs.enable_thinking (미전송이면 undefined) */
