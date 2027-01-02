@@ -222,6 +222,8 @@ export class LocalLLMProvider implements IProvider {
                     // 첫 SSE 청크 = 업스트림 생존 — fast-fail 취소 (tool-call-only 응답 포함).
                     onActivity: clearFastFail,
                     ...(callbacks.onToolCallStart ? { onToolCallStart: callbacks.onToolCallStart } : {}),
+                    // 조용하면 끊는다 — 첫 조각은 fast-fail 이 걸린 시도면 그것이 보고, 아니면(다시 부른 시도 포함) 기본 시한이 본다.
+                    stall: fastFailController ? { firstChunkMs: 0 } : {},
                     // 사용자가 화면에서 기다리는 채팅 — 스케줄링 우선순위 최상(PR-13, 플래그 OFF 면 계측 분류만)
                     requestClass: 'interactive',
                     // user signal (opts.abortSignal) + self fast-fail signal 결합 전달 — 어느 쪽이
@@ -285,6 +287,9 @@ export class LocalLLMProvider implements IProvider {
             if (err instanceof QuotaExceededError || err instanceof QuotaUnavailableError) {
                 throw err;
             }
+
+            // 조용해서 끊은 호출은 다시 부르지 않는다 — 이미 글이 나갔을 수 있다. 까닭(UPSTREAM_TIMEOUT)을 그대로 올린다.
+            if (err instanceof ProviderError && err.code === 'UPSTREAM_TIMEOUT') throw err;
 
             // [분기 2] self fast-fail abort — SDK 가 'Request was aborted' 등 임의 메시지로 throw 해도
             // controller.signal.aborted 가 ground truth. SDK 메시지 의존 회피 (버전 간 불안정).
