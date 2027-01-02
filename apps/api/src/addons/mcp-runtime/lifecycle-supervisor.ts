@@ -21,11 +21,13 @@ import { wrapEnvPlaceholdersAsShellRefs } from '../../tool-contract/env-placehol
 import type { ExternalMCPClient } from './external-client';
 import type { McpCatalogRepository, UserMcpServerRow } from './data/mcp-catalog-repository';
 import { createLogger } from '../../utils/logger';
+import { randomUUID } from 'crypto';
 import { classifyConnectError, connectFailure, serializeConnectError } from './connect-error';
 import { MCP_SANDBOX_EGRESS_REQUIRED_CODE, MCP_SANDBOX_REQUIRED_CODE } from './sandbox-docker';
 import { McpServerDisabledError } from './server-disabled.error';
 import { isMcpShutdownStarted, MCP_SHUTDOWN_STOP_NOTE } from './shutdown-state';
-import { MCP_RUNNER_CACHE_REPAIRED_NOTE, repairBrokenRunnerCache, type RunnerCacheRepairOutcome } from './runner-cache-repair';
+import { InstallFinisher, raisesInstallMemory } from './install-recovery';
+import { MCP_RUNNER_CACHE_REPAIRED_NOTE, repairBrokenRunnerCache, type FailedStart, type RunnerCacheRepairOutcome } from './runner-cache-repair';
 import { recordSecurityAudit } from '../../runtime-ports/audit-port';
 import { USER_POOL_IDLE_TTL_MS } from '../../config/timeouts';
 import { EXTENSION_REMOTE_MCP_CODES } from '../../runtime-ports/extension-remote-mcp';
@@ -54,6 +56,10 @@ export interface ServerSpawnConfig {
     alias_server_key?: string;
     /** 이 서버를 설치한 확장 이름(manifest_meta.extensionName) — 도구 이름 별칭 해석용 */
     alias_extension_name?: string;
+    /** 설치를 마치려고 한 번 띄우는 것 — 메모리 상한과 연결 제한만 올린다(install-recovery) */
+    installing?: boolean;
+    /** 이번 시작의 ID — 띄울 때마다 새로 정한다 */
+    startId?: string;
 }
 
 type ClientFactory = (config: ServerSpawnConfig) => ExternalMCPClient;
@@ -64,7 +70,9 @@ interface SupervisorDeps {
         & Partial<Pick<McpCatalogRepository, 'getServerStatus'>>;
     clientFactory: ClientFactory;
     /** 깨진 실행기 캐시 정리 — 미지정 시 runner-cache-repair(같은 런타임 이미지의 일회용 컨테이너) */
-    repairRunnerCache?: (serverId: string, error: unknown) => Promise<RunnerCacheRepairOutcome>;
+    repairRunnerCache?: (serverId: string, error: unknown, failed: FailedStart) => Promise<RunnerCacheRepairOutcome>;
+    /** 라벨이 붙은 컨테이너를 없애고 없어진 것을 확인한다 — 미지정 시 runner-cache-repair 의 removeContainers */
+    removeContainers?: (label: string) => Promise<void>;
 }
 
 interface LifecycleSupervisor {
@@ -89,7 +97,7 @@ type ServerWithLifecycle = UserMcpServerRow & { lifecycle?: McpLifecycle };
 interface Spawn {
     userId: string;
     serverId: string;
-    run: { stopped: boolean; client: ExternalMCPClient | null };
+    run: { stopped: boolean; client: ExternalMCPClient | null; cancelWait?: () => void };
     done: Promise<ExternalMCPClient>;
 }
 
@@ -122,12 +130,14 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     }
 
     private readonly runnerCacheRepair: NonNullable<SupervisorDeps['repairRunnerCache']>;
+    private readonly installs: InstallFinisher;
 
     constructor(deps: SupervisorDeps) {
         this.userPool = deps.userPool;
         this.repo = deps.repo;
         this.clientFactory = deps.clientFactory;
         this.runnerCacheRepair = deps.repairRunnerCache ?? repairBrokenRunnerCache;
+        this.installs = new InstallFinisher(deps.clientFactory, deps.removeContainers);
     }
 
     async onUserLogin(userId: string): Promise<void> {
@@ -292,6 +302,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     /** 진행 중인 시작을 멈추고 끝나기를 기다린다 — 설정이 바뀌거나 지워진 서버가 뒤늦게 옛 설정으로 붙지 않게 */
     private async stopSpawn(spawn: Spawn): Promise<void> {
         spawn.run.stopped = true;
+        spawn.run.cancelWait?.();
         await closeQuietly(spawn.run.client);
         await spawn.done.catch(() => undefined);
     }
@@ -344,7 +355,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         // 풀만 닫으면 instance 행이 running 인 채로 남아 이력이 거짓이 된다 —
         // 다음 부팅의 closeOrphanInstances 가 보완하지만, graceful 종료에선 여기서 마감한다.
         await this.repo.closeOrphanInstances().catch(() => { /* 이력 실패는 종료를 막지 않는다 */ });
-        await this.userPool.closeAll();
+        await Promise.all([this.userPool.closeAll(), this.installs.close()]);
     }
 
     /**
@@ -428,12 +439,22 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
 
         if (run.stopped) throw stopped();
         await this.repo.recordInstanceTransition(serverId, userId, 'starting').catch(() => { /* noop */ });
+        const stopping = (): boolean => run.stopped || this.isClosing();
         // 깨진 실행기(npx) 캐시는 이 연결 시도 안에서 한 번만 치우고 다시 띄운다 — 또 실패하면 그 실패를 그대로 남긴다.
         // 치우고 다시 띄워 성공하면 첫 실패는 크래시로 남기지 않는다(스스로 고쳤다 — Top 크래시에 잡히지 않게). 치우는 중에
         // 프로세스가 죽으면 처음의 starting 행만 남고 부팅 고아 정리가 stopped('process restart')로 마감한다(실패는 warn 로그에 남는다).
         for (let repaired = false; ; repaired = true) {
-            if (run.stopped || this.isClosing()) throw stopped();
-            const client = this.clientFactory(config);
+            if (stopping()) throw stopped();
+            // 앞서 설치하며 띄운 컨테이너가 남아 있으면 같은 캐시를 함께 쓴다 — 없어진 것을 확인할 때까지 띄우지 않는다
+            const leftover = await this.installs.removeLeftovers(serverId).then(() => null, (reason: unknown) => ({ reason }));
+            if (stopping()) throw stopped();
+            if (leftover) {
+                const { failure, classified } = this.describeFailure(leftover.reason, config);
+                await this.recordCrash(config, classified);
+                throw failure;
+            }
+            const started = { ...config, startId: randomUUID() };
+            const client = this.clientFactory(started);
             run.client = client;
             this.watchClient(client, userId, serverId);
             // 연결 실패를 **영속화**한 뒤 rethrow — 실패한 client 는 풀에 등록되지 않으므로
@@ -445,28 +466,33 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
                 // 연결 절차 중간에 실패해도 띄운 프로세스가 남지 않게 닫는다
                 await closeQuietly(client);
                 // 종료 신호로 시작 중에 끝난 것도 크래시가 아니다 — 남은 starting 행은 shutdownAll(또는 다음 부팅)의 고아 정리가 stopped 로 마감한다
-                if (run.stopped || this.isClosing()) throw stopped();
-                const failure = connectFailure(e, { remote: config.transport_type !== 'stdio' });
-                const classified = classifyConnectError(failure);
-                logger.warn(`connect 실패 u=${userId} s=${serverId} code=${classified.code}: ${classified.message}`);
+                if (stopping()) throw stopped();
+                let cause: unknown = e;
+                let { failure, classified } = this.describeFailure(e, config);
                 // 깨진 캐시면 크래시로 남기기 전에 먼저 치워 본다 — 치웠으면 다시 띄우는 시도의 starting 행에 사유 글만 남긴다
-                const repairedEntry = !repaired && classified.code === 'broken_runner_cache' ? await this.repairRunnerCache(userId, serverId, e) : null;
-                if (repairedEntry !== null) {
+                const repairedEntry = !repaired && classified.code === 'broken_runner_cache'
+                    ? await this.repairRunnerCache(userId, serverId, e, { startId: started.startId, stopped: stopping }) : null;
+                if (repairedEntry !== null && !stopping()) {
                     await this.repo.recordInstanceTransition(serverId, userId, 'starting', undefined, `${MCP_RUNNER_CACHE_REPAIRED_NOTE}: npx=${repairedEntry}`)
                         .catch(() => { /* noop */ });
-                    continue;
+                    if (!raisesInstallMemory(config)) continue;
+                    // 처음부터 다시 설치한다 — 상한을 올려 마친 뒤 원래 상한으로 띄운다. 마치지 못하면 그 실패를 남긴다
+                    const installError = await this.installs.finish(config, run, stopping).then(() => null, (reason: unknown) => ({ reason }));
+                    if (!installError) continue;
+                    cause = installError.reason;
+                    ({ failure, classified } = this.describeFailure(cause, config));
                 }
-                await this.repo
-                    .recordInstanceTransition(serverId, userId, 'crashed', undefined, serializeConnectError(classified))
-                    .catch(() => { /* 기록 실패가 원인 전파를 막지 않게 한다 */ });
-                const code = (e as { code?: string }).code;
+                // 고치는 사이에 멈췄을 수 있다 — 그것도 크래시가 아니다
+                if (stopping()) throw stopped();
+                await this.recordCrash(config, classified);
+                const code = (cause as { code?: string }).code;
                 if (code === MCP_SANDBOX_REQUIRED_CODE || code === MCP_SANDBOX_EGRESS_REQUIRED_CODE) {
                     const reason = code === MCP_SANDBOX_REQUIRED_CODE ? 'sandbox_required' : 'egress_proxy_required';
                     void recordSecurityAudit({ action: 'mcp_server.spawn_refused', userId, resourceType: 'mcp_server', resourceId: serverId, details: { reason } });
                 }
                 throw failure;
             }
-            if (run.stopped) {
+            if (stopping()) {
                 await closeQuietly(client);
                 throw stopped();
             }
@@ -481,9 +507,22 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         }
     }
 
+    private async recordCrash(config: ServerSpawnConfig, classified: ReturnType<typeof classifyConnectError>): Promise<void> {
+        await this.repo
+            .recordInstanceTransition(config.id, config.user_id, 'crashed', undefined, serializeConnectError(classified))
+            .catch(() => { /* 기록 실패가 원인 전파를 막지 않게 한다 */ });
+    }
+
+    private describeFailure(cause: unknown, config: ServerSpawnConfig): { failure: unknown; classified: ReturnType<typeof classifyConnectError> } {
+        const failure = connectFailure(cause, { remote: config.transport_type !== 'stdio' });
+        const classified = classifyConnectError(failure);
+        logger.warn(`connect 실패 u=${config.user_id} s=${config.id} code=${classified.code}: ${classified.message}`);
+        return { failure, classified };
+    }
+
     /** 깨진 실행기 캐시 — 그 폴더만 치운다. 치웠으면 그 npx 폴더 이름(호출자가 한 번 다시 띄운다), 못 치웠으면 이유를 남기고 null */
-    private async repairRunnerCache(userId: string, serverId: string, error: unknown): Promise<string | null> {
-        const outcome = await this.runnerCacheRepair(serverId, error)
+    private async repairRunnerCache(userId: string, serverId: string, error: unknown, failed: FailedStart): Promise<string | null> {
+        const outcome = await this.runnerCacheRepair(serverId, error, failed)
             .catch((e: unknown): RunnerCacheRepairOutcome => ({ repaired: false, reason: 'failed', detail: e instanceof Error ? e.message : String(e) }));
         if (outcome.repaired) {
             logger.info(`깨진 실행기 캐시를 치웠다 u=${userId} s=${serverId} npx=${outcome.entry} — 한 번 다시 띄운다(첫 실패는 크래시로 세지 않음)`);

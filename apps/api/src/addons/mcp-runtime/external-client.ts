@@ -29,6 +29,7 @@ import type { MCPServerConfig, MCPConnectionStatus, MCPTool, MCPToolResult } fro
 import { buildSandboxedCommand } from './sandbox-docker';
 import { SignInBlock, withStderrCause } from './connect-error';
 import { prepareSandboxConfig } from './sandbox-egress';
+import { MCP_INSTALL_RECOVERY } from '../../config/mcp-install-recovery';
 import { assertAnotherHost, runsOnAnotherHost } from './server-location';
 import { needsPlaywrightBrowser } from './sandbox-playwright';
 import { stripControlEnv } from '../../security/spawn-env-policy';
@@ -164,7 +165,11 @@ export class ExternalMCPClient extends EventEmitter {
             this.client.onclose = () => this.handleUnexpectedClose();
             this.elicitation?.attach(this.client);
 
-            await (prior ? this.client.connect(this.transport, { prior: prior as PriorDiscovery }) : this.client.connect(this.transport));
+            const connectOptions = {
+                ...(prior ? { prior: prior as PriorDiscovery } : {}),
+                ...(this.config.installing ? { timeout: MCP_INSTALL_RECOVERY.CONNECT_TIMEOUT_MS } : {}),
+            };
+            await (Object.keys(connectOptions).length > 0 ? this.client.connect(this.transport, connectOptions) : this.client.connect(this.transport));
             rememberVerdict(this.config.id, negotiationMode, this.client, prior);
             this.serverCapabilities = this.client.getServerCapabilities?.();
 
@@ -497,6 +502,8 @@ export class ExternalMCPClient extends EventEmitter {
                     ownerScope,
                     bridgeAllowed,
                     bundleDir: await (await import('./bundle-files')).bundleDirFor(this.config),
+                    installing: this.config.installing,
+                    startId: this.config.startId,
                 }, sandboxCfg);
                 this.outsideHost = sb.sandboxed === true;
                 if (sb.sandboxed) {
