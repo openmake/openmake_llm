@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectFeatures, requireRelated, assertExecuted } from '../../scripts/ci/feature-checks.mjs';
+import { selectFeatures, requireRelated, assertExecuted, suiteTimes } from '../../scripts/ci/feature-checks.mjs';
 
 test('API sources require nonempty related Jest tests per changed source', () => {
   assert.deepEqual(selectFeatures(['apps/api/src/llm/client.ts']).api, ['apps/api/src/llm/client.ts']);
@@ -386,6 +386,16 @@ test('selectRelatedTests excuses only unimported type-only API sources and still
   const report = runFeatures([typesOnly], { cwd: root, stdio: 'ignore', env: childEnv, log: () => {} });
   assert.deepEqual(report.relatedTests, []);
   assert.deepEqual(report.typeOnly, [typesOnly]);
+  // Only what ran is timed.
+  assert.deepEqual(Object.keys(report.phases), ['select']);
+  assert.equal('jestSuites' in report, false);
+});
+
+test('the report says how the selected Jest files spent their time', () => {
+  const file = (name, startTime, endTime) => ({ name: `/repo/${name}`, startTime, endTime });
+  const report = { testResults: [file('a.test.ts', 0, 1_000), ...Array.from({ length: 10 }, (_, i) => file(`b${i}.test.ts`, 0, 2_000)), file('c.test.ts', 1_000, 31_040)] };
+  const { count, seconds, longest } = suiteTimes(report, '/repo');
+  assert.deepEqual([count, seconds, longest.length, longest[0]], [12, 51, 10, { file: 'c.test.ts', seconds: 30 }]);
 });
 
 // In band, 1000+ suites pile up in one heap until it runs out (2026-12-01); more workers would share the one test database.
