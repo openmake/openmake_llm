@@ -948,24 +948,27 @@ backup_name() { printf 'omk-backup-%s' "$1"; }
 env_backup_run() { # $1=env [추가 인자…]
     local env="$1" ldir; shift; ldir="$(llm_dir "$env")"
     [[ -x "$ldir/scripts/backups/db-backup.sh" ]] || { log_warn "$ldir 에 db-backup.sh 가 없습니다"; return 1; }
-    ( cd "$ldir" && BACKUP_DIR="$(backup_dir "$env")" ./scripts/backups/db-backup.sh "$@" )
+    ( cd "$ldir" && BACKUP_DIR="${BACKUP_FIXED_DIR:-$(backup_dir "$env")}" ./scripts/backups/db-backup.sh "$@" )
 }
-# 백업 폴더가 $OMK_ROOT 안인가 — 밖(.env 의 BACKUP_DIR 로 옮긴 곳)에서는 개수로 지우는 정리를 하지 않는다(14일 규칙만)
-backup_dir_inside() {
-    local dir root; dir="$(backup_dir "$1")"
-    mkdir -p "$dir" 2>/dev/null && dir="$(cd -P "$dir" 2>/dev/null && pwd -P)" && root="$(cd -P "$OMK_ROOT" 2>/dev/null && pwd -P)" && [[ "$dir" == "$root"/* ]]
+# 올리는 동안 쓸 백업 폴더의 물리 경로 — 한 번 정해 백업과 정리에 같은 값을 넘긴다. 상대 경로는 설치 폴더에서 푼다(백업이 도는 곳).
+env_backup_fixed_dir() {
+    local dir; dir="$(backup_dir "$1")"
+    cd "$(llm_dir "$1")" >/dev/null && mkdir -p "$dir" && cd -P "$dir" >/dev/null && pwd -P
 }
-# 새 판을 올리기 전의 백업. 표시는 환경 변수로 전한다 — 이때 도는 것은 아직 옛 판의 db-backup.sh 라 모르는 인자를 주면 실패한다.
+# 새 판을 올리기 전의 백업: env, 확정한 폴더. 이때는 아무것도 지우지 않는다. $OMK_ROOT 안에서만 올리기 전 백업으로 이름 지어 개수로 센다 —
+# 밖(.env 의 BACKUP_DIR 로 옮긴 곳)에서는 보존 기간만 쓴다. 환경 변수로 전하는 것은 설치본이 옛 db-backup.sh 여도 그대로 돌게 하려는 것이다.
 env_backup_pre_update() {
-    if backup_dir_inside "$1"; then ( export BACKUP_PRE_UPDATE=1; env_backup_run "$1" ); else env_backup_run "$1"; fi
+    local root mark=""; root="$(cd -P "$OMK_ROOT" && pwd -P)" || return 1
+    [[ "$2" != "$root"/* ]] || mark=1
+    ( export BACKUP_SKIP_PRUNE=1 BACKUP_PRE_UPDATE="$mark" BACKUP_FIXED_DIR="$2"; env_backup_run "$1" )
 }
-# 올리기 전 백업의 정리 — 지금 도는 서버가 올린 커밋이라고 답한 뒤에만. 정리하지 못해도 올리기는 성공이다.
+# 올리기가 성공한 뒤의 정리: env, 확정한 폴더. 지금 도는 서버가 올린 커밋이라고 답한 뒤에만 지운다. 정리하지 못해도 올리기는 성공이다.
 env_backup_prune() {
-    local env="$1" ldir i; ldir="$(llm_dir "$env")"
-    [[ -f "$ldir/scripts/backups/prune-update-backups.sh" ]] && backup_dir_inside "$env" || return 0
+    local env="$1" dir="$2" ldir i; ldir="$(llm_dir "$env")"
+    [[ -f "$ldir/scripts/backups/prune-update-backups.sh" ]] || return 0
     for i in 1 2 3 4 5 6; do
         if declare -F pipeline_identity >/dev/null && ( pipeline_identity "$env" "$(git -C "$ldir" rev-parse HEAD)" ) >/dev/null 2>&1; then
-            ( cd "$ldir" && BACKUP_DIR="$(backup_dir "$env")" bash scripts/backups/prune-update-backups.sh ) || log_warn "오래된 올리기 전 백업을 정리하지 못했습니다 ($env)"
+            ( cd "$ldir" && BACKUP_DIR="$dir" bash scripts/backups/prune-update-backups.sh ) || log_warn "오래된 백업을 정리하지 못했습니다 ($env)"
             return 0
         fi
         [[ $i -eq 6 ]] || sleep "${OMK_BACKUP_PRUNE_INTERVAL:-5}"
@@ -2371,7 +2374,7 @@ cmd_env_install() {
 }
 
 cmd_env_update_unlocked() {
-    local env="$1"; shift; local if_behind=0 no_backup=0 force_unverified=0 redeploy=0
+    local env="$1"; shift; local if_behind=0 no_backup=0 force_unverified=0 redeploy=0 backed_dir="" restart_failed=0
     local a report=0; for a in "$@"; do [[ "$a" != --report ]] || report=1; done
     if [[ $report -eq 1 ]]; then env_update_report "$env" "$@"; return; fi
     # --redeploy: 이미 최신(HEAD·릴리스 태그가 같음)이어도 빌드·배포를 다시 한다 — 지난 갱신이 빌드·마이그레이션에서
@@ -2417,7 +2420,8 @@ cmd_env_update_unlocked() {
             [[ -z "$(git -C "$ldir" status --porcelain)" ]] || die "$ldir 에 커밋되지 않은 변경이 있습니다 — 정리한 뒤 다시 실행하세요"
             # 릴리스를 따르는 환경은 실사용 데이터를 갖는다 — 새 버전(마이그레이션)을 올리기 전에 덤프를 떠 둔다.
             if [[ $no_backup -eq 0 ]]; then
-                env_backup_pre_update "$env" || die "올리기 전 백업 실패 — 고친 뒤 다시 실행하세요 (건너뛰려면 --no-backup)"
+                backed_dir="$(env_backup_fixed_dir "$env")" || die "백업 폴더를 쓸 수 없습니다: $(backup_dir "$env")"
+                env_backup_pre_update "$env" "$backed_dir" || die "올리기 전 백업 실패 — 고친 뒤 다시 실행하세요 (건너뛰려면 --no-backup)"
             fi
             local rel_before; rel_before="$(git -C "$ldir" rev-parse HEAD 2>/dev/null || true)"
             git -C "$ldir" merge -q --ff-only "$RELEASE_TAG" || die "릴리스 $RELEASE_TAG 로 fast-forward 할 수 없습니다 ($ldir)"
@@ -2450,10 +2454,11 @@ cmd_env_update_unlocked() {
     # LLM_BASE_URL 을 가로채지 않게. 새로 붙이려면 'omk env install <env>' 를 다시 실행한다(멱등).
     dgx_update_apply "$ldir" "$env"
     LITELLM_CHANGED=0; [[ ! -d "$(litellm_dir "$env")" ]] || litellm_ensure "$ldir" "$env"
-    [[ $RUNTIME_CHANGED -eq 0 && $LITELLM_CHANGED -eq 0 && $OPS_CHANGED -eq 0 && $DGX_SYNC_CHANGED -eq 0 ]] || ( cd "$ldir" && ./openmake_llm.sh restart < /dev/null | cat ) || log_warn "API 재시작 실패 — 'omk env start $env'"
+    [[ $RUNTIME_CHANGED -eq 0 && $LITELLM_CHANGED -eq 0 && $OPS_CHANGED -eq 0 && $DGX_SYNC_CHANGED -eq 0 ]] || ( cd "$ldir" && ./openmake_llm.sh restart < /dev/null | cat ) || { restart_failed=1; log_warn "API 재시작 실패 — 'omk env start $env'"; }
     if [[ $redeploy -eq 1 ]]; then bench_update "$env" --force; else bench_update "$env"; fi
     [[ -f "$(proxy_dir)/caddy.d/$env.caddy" ]] && { proxy_render "$env"; proxy_start_or_reload; https_export_root_ca; }
-    [[ "$track" != "release" ]] || env_backup_prune "$env"
+    # 이번에 백업을 뜨고 올린 때에만 — 재시작이 실패했으면 옛 프로세스가 답할 수 있어 지우지 않는다
+    if [[ -n "$backed_dir" && $restart_failed -eq 0 ]]; then env_backup_prune "$env" "$backed_dir"; fi
     log_ok "$env 갱신 완료"
 }
 

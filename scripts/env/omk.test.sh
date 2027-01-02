@@ -121,7 +121,7 @@ ok "release: 뒤처진 설치본은 통과" '( release_ff_guard "$TMP/relc" v1.1
 RA="$(env_dir relahead)/llm"; mkdir -p "$(env_dir relahead)"; git clone -q "$GR" "$RA" 2>/dev/null; release_checkout "$RA" v1.11.0; printf 'OMK_TRACK=release\n' > "$RA/.env"
 printf '.env\n' >> "$RA/.git/info/exclude"; printf '#!/bin/sh\necho deploy >> "%s/relahead.calls"\n' "$TMP" > "$RA/openmake_llm.sh"; chmod 755 "$RA/openmake_llm.sh"; printf 'openmake_llm.sh\n' >> "$RA/.git/info/exclude"
 ok "release: 같은 커밋은 통과" '( release_ff_guard "$RA" v1.11.0 )'
-relahead_update() { : > "$TMP/relahead.calls"; ( set -e; load_toolchain() { :; }; env_backup_run() { echo backup >> "$TMP/relahead.calls"; }; env_backup_prune() { echo prune >> "$TMP/relahead.calls"; }; dgx_lib_require() { echo dgx >> "$TMP/relahead.calls"; }; dgx_update_sync() { :; }; dgx_update_guard() { :; }; node_runtime_sync() { echo node >> "$TMP/relahead.calls"; }; restore_lockfiles() { :; }; searxng_ensure() { :; }; runtime_images_ensure() { :; }; ops_sandbox_guard() { :; }; dgx_update_apply() { :; }; bench_update() { :; }; viewer_container_refresh() { echo ctr >> "$TMP/relahead.calls"; }; cmd_env_update_unlocked relahead --yes "$@" ) >"$TMP/relahead.out" 2>&1; }
+relahead_update() { : > "$TMP/relahead.calls"; ( set -e; load_toolchain() { :; }; env_backup_run() { echo backup >> "$TMP/relahead.calls"; }; env_backup_prune() { echo prune >> "$TMP/relahead.calls"; }; dgx_lib_require() { echo dgx >> "$TMP/relahead.calls"; }; dgx_update_sync() { :; }; dgx_update_guard() { :; }; node_runtime_sync() { echo node >> "$TMP/relahead.calls"; }; restore_lockfiles() { :; }; searxng_ensure() { :; }; runtime_images_ensure() { :; }; ops_sandbox_guard() { [[ -z "${RA_RESTART:-}" ]] || OPS_CHANGED=1; }; dgx_update_apply() { :; }; bench_update() { :; }; viewer_container_refresh() { echo ctr >> "$TMP/relahead.calls"; }; cmd_env_update_unlocked relahead --yes "$@" ) >"$TMP/relahead.out" 2>&1; }
 git -C "$RA" -c user.name=t -c user.email=t@e commit -q --allow-empty -m direct; RAH="$(git -C "$RA" rev-parse HEAD)"
 ok "release: 앞선 설치본은 거부" '! ( release_ff_guard "$RA" v1.11.0 ) >/dev/null 2>&1'
 relahead_update && rc=0 || rc=$?
@@ -136,10 +136,14 @@ git -C "$RA" reset -q --hard v1.11.0
 relahead_update && rc=0 || rc=$?
 eq "release: 되돌리면 정상 갱신" "$rc|$(git -C "$RA" rev-parse HEAD)|$(grep -cE '^(backup|deploy)$' "$TMP/relahead.calls")" "0|$(git -C "$GR" rev-parse v1.12.0)|2"
 eq "release: 오래된 백업 정리는 배포 뒤 마지막에 한 번" "$(grep -c '^prune$' "$TMP/relahead.calls")|$(tail -n 1 "$TMP/relahead.calls")" "1|prune"
-cp "$RA/openmake_llm.sh" "$TMP/relahead.sh"; printf 'exit 1\n' >> "$RA/openmake_llm.sh"; git -C "$RA" reset -q --hard v1.11.0
-relahead_update && rc=0 || rc=$?
-eq "release: 배포가 실패하면 백업을 정리하지 않는다" "$([[ $rc -ne 0 ]] && echo no)|$(grep -cE '^(deploy|prune)$' "$TMP/relahead.calls")" "no|1"
-cp "$TMP/relahead.sh" "$RA/openmake_llm.sh"; relahead_update --redeploy >/dev/null 2>&1
+relahead_update && eq "release: 올릴 것이 없으면 정리하지 않는다" "$(grep -cE '^(backup|prune)$' "$TMP/relahead.calls")" "0"
+cp "$RA/openmake_llm.sh" "$TMP/relahead.sh"
+git -C "$RA" reset -q --hard v1.11.0; printf 'exit 1\n' >> "$RA/openmake_llm.sh"; relahead_update && rc=0 || rc=$?
+eq "release: 배포가 실패하면 정리하지 않는다" "$([[ $rc -ne 0 ]] && echo no)|$(grep -cE '^(deploy|prune)$' "$TMP/relahead.calls")" "no|1"
+git -C "$RA" reset -q --hard v1.11.0; printf '#!/bin/sh\necho "$1" >> "%s/relahead.calls"\n[ "$1" != restart ]\n' "$TMP" > "$RA/openmake_llm.sh"
+RA_RESTART=1 relahead_update && rc=0 || rc=$?
+eq "release: 재시작이 실패하면 올리기는 끝나지만 정리하지 않는다" "$rc|$(grep -cE '^(restart|prune)$' "$TMP/relahead.calls")" "0|1"
+cp "$TMP/relahead.sh" "$RA/openmake_llm.sh"; git -C "$RA" reset -q --hard v1.12.0
 # 뷰어 환경은 배포 뒤 vendor 를 새 소스(bootstrap.js·고정 라이브러리)에 맞춘다 — 최신이라 배포가 없어도 확인한다(맞으면 받지 않는다).
 mkdir -p "$RA/infra/artifact-viewer"; printf 'infra/\n' >> "$RA/.git/info/exclude"
 printf '#!/usr/bin/env bash\necho "vendor:$ARTIFACT_VIEWER_DATA_DIR" >> "%s/relahead.calls"\n' "$TMP" > "$RA/infra/artifact-viewer/fetch-vendor.sh"
@@ -170,18 +174,23 @@ eq "backup dir 기본" "$(backup_dir staging)" "$OMK_ROOT/backups/staging"
 ok "backup dir 는 환경 밖" '[[ "$(backup_dir staging)" != "$(env_dir staging)"/* ]]'
 mkdir -p "$(llm_dir bk)"; printf 'BACKUP_DIR=/mnt/backup/omk\n' > "$(llm_dir bk)/.env"
 eq "backup dir: .env 우선" "$(backup_dir bk)" "/mnt/backup/omk"; rm -rf "$(env_dir bk)"
-# ── 올리기 전 백업의 표시와 정리 — 정리는 지금 도는 서버가 올린 커밋이라고 답할 때만, 백업 폴더가 $OMK_ROOT 안일 때만 ──
+# ── 올리기 전 백업과 정리 — 폴더를 한 번 확정해 같은 값을 쓰고, 정리는 지금 도는 서버가 올린 커밋이라고 답할 때만 ──
 PB="$(llm_dir pb)"; mkdir -p "$PB/scripts/backups"; git -C "$PB" init -q; git -C "$PB" -c user.name=t -c user.email=t@e commit -q --allow-empty -m x
 printf 'echo "prune $BACKUP_DIR" >> "%s/pb.calls"\n' "$TMP" > "$PB/scripts/backups/prune-update-backups.sh"
-pb() { : > "$TMP/pb.calls"; ( PB_UP="$1"; shift; export OMK_BACKUP_PRUNE_INTERVAL=0; env_backup_run() { echo "backup ${BACKUP_PRE_UPDATE:-없음}" >> "$TMP/pb.calls"; }; pipeline_identity() { [[ "$PB_UP" == 1 && "$2" == "$(git -C "$PB" rev-parse HEAD)" ]] || die x; }; set -e; "$@" ) >/dev/null 2>&1; printf '%s|%s' "$?" "$(cat "$TMP/pb.calls")"; }
-eq "올리기 전 백업: 표시를 전한다" "$(pb 1 env_backup_pre_update pb)" "0|backup 1"
-eq "정리: 도는 판을 확인하면 부른다" "$(pb 1 env_backup_prune pb)" "0|prune $OMK_ROOT/backups/pb"
-eq "정리: 확인하지 못하면 지우지 않고 올리기는 성공" "$(pb 0 env_backup_prune pb)" "0|"
-mkdir -p "$TMP/elsewhere"; printf 'BACKUP_DIR=%s\n' "$TMP/elsewhere" > "$PB/.env"
-eq "밖의 폴더: 표시하지 않는다" "$(pb 1 env_backup_pre_update pb)" "0|backup 없음"
-eq "밖의 폴더: 정리하지 않는다" "$(pb 1 env_backup_prune pb)" "0|"
-rm -f "$PB/.env"; printf 'exit 1\n' > "$PB/scripts/backups/prune-update-backups.sh"
-eq "정리가 실패해도 올리기는 성공" "$(pb 1 env_backup_prune pb)" "0|"
+printf '#!/bin/sh\necho "backup ${BACKUP_PRE_UPDATE:-기간} ${BACKUP_SKIP_PRUNE:-지움} $BACKUP_DIR" >> "%s/pb.calls"\n' "$TMP" > "$PB/scripts/backups/db-backup.sh"; chmod 755 "$PB/scripts/backups/db-backup.sh"
+pb() { : > "$TMP/pb.calls"; ( PB_UP="$1"; shift; export OMK_BACKUP_PRUNE_INTERVAL=0; pipeline_identity() { [[ "$PB_UP" == 1 && "$2" == "$(git -C "$PB" rev-parse HEAD)" ]] || die x; }; set -e; "$@" ) >/dev/null 2>&1; printf '%s|%s' "$?" "$(cat "$TMP/pb.calls")"; }
+PBD="$(env_backup_fixed_dir pb)"; eq "확정한 폴더는 물리 경로" "$PBD" "$(cd -P "$OMK_ROOT" && pwd -P)/backups/pb"
+eq "올리기 전 백업: 이름을 구분하고 지우지 않는다" "$(pb 1 env_backup_pre_update pb "$PBD")" "0|backup 1 1 $PBD"
+eq "정리: 도는 판을 확인하면 같은 폴더로 부른다" "$(pb 1 env_backup_prune pb "$PBD")" "0|prune $PBD"
+eq "정리: 확인하지 못하면 지우지 않고 올리기는 성공" "$(pb 0 env_backup_prune pb "$PBD")" "0|"
+printf 'BACKUP_DIR=rel\n' > "$PB/.env"; mkdir -p "$TMP/caller/rel"
+eq "상대 경로는 부른 곳이 아니라 설치 폴더에서 푼다" "$(cd "$TMP/caller" && env_backup_fixed_dir pb)" "$(cd -P "$PB" && pwd -P)/rel"
+mkdir -p "$TMP/elsewhere"; printf 'BACKUP_DIR=%s\n' "$TMP/elsewhere" > "$PB/.env"; PBO="$(env_backup_fixed_dir pb)"
+eq "밖의 폴더: 개수로 세는 이름을 쓰지 않는다" "$(pb 1 env_backup_pre_update pb "$PBO")" "0|backup 기간 1 $PBO"
+ln -s "$TMP/elsewhere" "$OMK_ROOT/backups/out"; printf 'BACKUP_DIR=%s\n' "$OMK_ROOT/backups/out" > "$PB/.env"
+eq "안에서 밖을 가리키는 링크도 밖이다" "$(pb 1 env_backup_pre_update pb "$(env_backup_fixed_dir pb)")" "0|backup 기간 1 $PBO"
+rm -f "$PB/.env" "$OMK_ROOT/backups/out"; printf 'exit 1\n' > "$PB/scripts/backups/prune-update-backups.sh"
+eq "정리가 실패해도 올리기는 성공" "$(pb 1 env_backup_prune pb "$PBD")" "0|"
 rm -rf "$(env_dir pb)" "$OMK_ROOT/backups/pb"
 
 # ── Node 런타임 맞추기: 갱신할 ref 의 .node-version → mise·pm2·toolchain.env·데몬 ──

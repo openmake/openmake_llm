@@ -579,7 +579,7 @@ omk env backup <env> --off
 ```
 
 - 백업은 **환경 디렉터리 밖**에 쌓인다 — `omk env reset <env>` 로 환경을 지워도 남는다. 다른 곳에 두려면 그 환경 `.env` 의 `BACKUP_DIR`. 보존 기간은 `BACKUP_RETENTION_DAYS`(14).
-- **릴리스를 따르는 환경(online)은 `omk env update` 가 새 버전을 올리기 직전에 백업을 한 번 뜬다.** 백업이 실패하면 올리지 않는다(`--no-backup` 로 건너뜀). 이 백업은 보존 기간 대신 개수로 센다: 최근 `BACKUP_KEEP_PRE_UPDATE`(5)개를 남기고, 0 이면 지우지 않는다. 정리는 올리기가 끝나고 지금 도는 서버가 새 커밋이라고 답한 뒤에만 하며, 지운 파일을 로그에 남긴다. 백업 폴더가 `$OMK_ROOT` 밖이면 종전처럼 보존 기간만 쓴다.
+- **릴리스를 따르는 환경(online)은 `omk env update` 가 새 버전을 올리기 직전에 백업을 한 번 뜬다.** 백업이 실패하면 올리지 않는다(`--no-backup` 로 건너뜀). 이 백업은 `….pre-update.dump` 로 이름 짓고 최근 `BACKUP_KEEP_PRE_UPDATE`(5)개를 남긴다(0 이면 지우지 않는다). 그 밖의 백업은 `BACKUP_RETENTION_DAYS` 로 정리한다. 정리는 둘 다 올리기가 끝나고 지금 도는 서버가 새 커밋이라고 답한 뒤에만 하며, 지운 파일을 로그에 남긴다. 백업 폴더가 `$OMK_ROOT` 밖이면 모두 보존 기간만 쓴다.
 - 스케줄 잡은 **그 환경에 설치된 omk**(`<env>/llm/scripts/env/omk.sh`)를 실행한다 — `backup` 명령이 없는 옛 버전의 환경에서는 먼저 `omk env update`.
 - 복원은 그 환경 디렉터리에서 `./openmake_llm.sh db-restore <파일>`.
 
