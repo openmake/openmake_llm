@@ -23,7 +23,9 @@ beforeEach(() => {
     home = path.join(dir, 'home');
     for (const d of [home, path.join(dir, 'fake')]) fs.mkdirSync(d);
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+afterEach(() => { for (const d of [dir, ...made.splice(0)]) fs.rmSync(d, { recursive: true, force: true }); });
+/** 시험이 만든 임시 prefix — 컨테이너에서는 컨테이너와 함께 사라진다 */
+const made: string[] = [];
 
 /** 설치본 하나(`_npx/<판>/node_modules/.bin`)를 만들고 그 안의 agentic-flow 경로를 돌려준다 */
 function install(version: string, commands = ['agentic-flow', 'agentdb']): string {
@@ -40,15 +42,20 @@ function start(finds: string | undefined, args = [...HEAD, 'mcp', 'start'], env:
         + 'printf \'%s\\0\' "${npm_config_prefix:-}" "$@"\n', { mode: 0o755 });
     const [cmd, ...rest] = wrapWithSelfNpxLink('npx', args)!;
     const out = execFileSync(cmd, rest, { cwd: home, encoding: 'utf8', env: { HOME: home, PATH: `${path.join(dir, 'fake')}:/usr/bin:/bin`, ...env } }).split('\0').slice(0, -1);
-    const bin = path.join(home, '.omk-self-npx/bin');
-    const linked = fs.existsSync(bin) ? Object.fromEntries(fs.readdirSync(bin).map((c) => [c, fs.readFileSync(path.join(bin, c), 'utf8')])) : {};
-    return { prefix: out[0], args: out.slice(1), linked };
+    if (out[0].startsWith('/tmp/omk-self-npx.')) made.push(out[0]);
+    return { prefix: out[0], args: out.slice(1), linked: commandsIn(out[0]) };
+}
+
+/** prefix 에 이어진 명령과 그 내용(판) */
+function commandsIn(prefix: string): Record<string, string> {
+    const bin = path.join(prefix, 'bin');
+    return prefix && fs.existsSync(bin) ? Object.fromEntries(fs.readdirSync(bin).map((c) => [c, fs.readFileSync(path.join(bin, c), 'utf8')])) : {};
 }
 
 describe('자기 패키지를 npx 로 다시 부르는 서버', () => {
-    it('같은 스펙의 설치본을 전용 폴더에 잇고 전역 prefix 로 준 뒤 원래 명령을 exec 한다 — stdout 에는 서버 출력만 나간다', () => {
+    it('같은 스펙의 설치본을 새 임시 폴더에 잇고 전역 prefix 로 준 뒤 원래 명령을 exec 한다 — stdout 에는 서버 출력만 나간다', () => {
         const r = start(install('3.4.0'));
-        expect(r.prefix).toBe(path.join(home, '.omk-self-npx'));
+        expect(r.prefix).toMatch(/^\/tmp\/omk-self-npx\.\w{6}$/);
         expect(r.linked).toEqual({ 'agentic-flow': '3.4.0', agentdb: '3.4.0' });
         expect(r.args).toEqual([...HEAD, 'mcp', 'start']);
     });
@@ -65,25 +72,33 @@ describe('자기 패키지를 npx 로 다시 부르는 서버', () => {
         }
     });
 
-    it('같은 볼륨에서 다시 띄우면 새 판의 명령만 남고, 찾지 못하면 옛 판도 남지 않는다', () => {
-        start(install('3.4.0'));
-        expect(start(install('3.4.1', ['agentic-flow'])).linked).toEqual({ 'agentic-flow': '3.4.1' });
+    it('다시 띄우면 새 판의 명령만 보이고, 먼저 뜬 쪽의 폴더는 그대로다 — 찾지 못하면 옛 판도 쓰지 않는다', () => {
+        const first = start(install('3.4.0'));
+        const second = start(install('3.4.1', ['agentic-flow']));
+        expect(second.prefix).not.toBe(first.prefix);
+        expect(second.linked).toEqual({ 'agentic-flow': '3.4.1' });
+        expect(commandsIn(first.prefix)).toEqual({ 'agentic-flow': '3.4.0', agentdb: '3.4.0' });
         expect(start(undefined)).toMatchObject({ prefix: '', linked: {} });
     });
 
-    it('서버가 작업 디렉토리에 만든 것은 건드리지 않는다', () => {
+    it('서버가 홈에 만든 것은 건드리지 않고, 홈에 아무것도 더하지 않는다', () => {
         const mine = path.join(home, 'node_modules/.bin');
         fs.mkdirSync(mine, { recursive: true });
         fs.writeFileSync(path.join(mine, 'agentic-flow'), 'mine');
         start(install('3.4.0'));
         start(undefined);
         expect(fs.readdirSync(mine)).toEqual(['agentic-flow']);
+        expect(fs.readdirSync(home)).toEqual(['node_modules']);
         expect(fs.readFileSync(path.join(mine, 'agentic-flow'), 'utf8')).toBe('mine');
     });
 
     it('서버 설정이 정한 prefix 는 바꾸지 않는다', () => {
-        expect(start(install('3.4.0'), undefined, { npm_config_prefix: '/own' })).toMatchObject({ prefix: '/own', linked: {} });
-        expect(start(install('3.4.0'), undefined, { NPM_CONFIG_PREFIX: '/own' })).toMatchObject({ prefix: '', linked: {} });
+        const own = path.join(home, 'own');
+        fs.mkdirSync(path.join(own, 'bin'), { recursive: true });
+        fs.writeFileSync(path.join(own, 'bin/tool'), 'mine');
+        expect(start(install('3.4.0'), undefined, { npm_config_prefix: own })).toMatchObject({ prefix: own, linked: { tool: 'mine' } });
+        expect(start(install('3.4.0'), undefined, { NPM_CONFIG_PREFIX: own })).toMatchObject({ prefix: '', linked: {} });
+        expect(commandsIn(own)).toEqual({ tool: 'mine' });
     });
 
     it('찾을 때 고정한 판과 npx 옵션을 그대로 쓴다', () => {
@@ -93,7 +108,9 @@ describe('자기 패키지를 npx 로 다시 부르는 서버', () => {
     });
 
     it('--package 로 준 스펙도 알아본다', () => {
-        expect(wrapWithSelfNpxLink('npx', ['-y', '--package=agentic-flow@3.4.0', 'agentic-flow', 'mcp', 'start'])?.at(-1)).toContain("'--package=agentic-flow@3.4.0' '-c'");
+        for (const pkg of [['--package=agentic-flow@3.4.0'], ['--package', 'agentic-flow@3.4.0'], ['-p', 'agentic-flow@3.4.0'], ['-p=agentic-flow@3.4.0']]) {
+            expect(wrapWithSelfNpxLink('npx', ['-y', ...pkg, 'agentic-flow', 'mcp', 'start'])?.at(-1)).toContain("'npx' '-y' '--package=agentic-flow@3.4.0' '-c'");
+        }
     });
 
     it('메모리 상한은 1g — env 로 바꾸고, 기본 상한이 더 크면 기본값을 쓴다. swap 은 계속 막는다', () => {
@@ -126,11 +143,15 @@ describe('자기 패키지를 npx 로 다시 부르는 서버', () => {
             ['npx', ['-y', '-p', 'other-mcp', '-p', 'agentic-flow@3.4.0', 'other-mcp']],
             ['npx', ['-y', '-p', 'agentic-flow@3.4.0', '-p', 'other-mcp', 'agentic-flow']],
             ['npx', ['-y', '--', 'agentic-flow@3.4.0']],
+            ['npx', ['-p=other-mcp', 'agentic-flow']],
+            ['npx', ['--p=other-mcp', 'agentic-flow']],
+            ['npx', ['-p=other-mcp', '--package=agentic-flow@3.4.0', 'agentic-flow']],
+            ['npx', ['-p', 'agentic-flow@3.4.0', '-p=other-mcp', 'agentic-flow']],
         ] as Array<[string, string[]]>) {
             expect(wrapWithSelfNpxLink(command, args)).toBeUndefined();
             const docker = dockerArgs(command, args);
             expect(docker.slice(-args.length - 1)).toEqual([command, ...args]);
-            expect(docker[docker.indexOf('--memory') + 1]).toBe('512m');
+            expect(['--memory', '--memory-swap'].map((k) => docker[docker.indexOf(k) + 1])).toEqual(['512m', '512m']);
         }
     });
 });

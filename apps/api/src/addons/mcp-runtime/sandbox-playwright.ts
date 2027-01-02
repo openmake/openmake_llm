@@ -139,6 +139,9 @@ export function xvfbStartScript(): string {
         + `export DISPLAY=:${n}; fi`;
 }
 
+/** `--package`·`-p` 와 `=값` 표기 — npx 는 앞의 `-` 수를 가리지 않는다(npm 의 npx-cli.js). */
+const NPX_PACKAGE_OPTION = /^-+(?:package|p)(?:=([\s\S]*))?$/;
+
 /** npx 인자를 옵션·패키지 스펙(`--package`)·첫 위치 인자로 가른다. */
 export function splitNpxArgs(args: string[]): { opts: string[]; packages: string[]; positional?: string } {
     const opts: string[] = [];
@@ -146,10 +149,10 @@ export function splitNpxArgs(args: string[]): { opts: string[]; packages: string
     for (let i = 0; i < args.length; i++) {
         const t = args[i];
         if (t === '--') break;
-        if (t === '--package' || t === '-p') {
-            if (args[i + 1] !== undefined) packages.push(args[++i]);
-        } else if (t.startsWith('--package=')) {
-            packages.push(t.slice('--package='.length));
+        const pkg = NPX_PACKAGE_OPTION.exec(t);
+        if (pkg) {
+            if (pkg[1] !== undefined) packages.push(pkg[1]);
+            else if (args[i + 1] !== undefined) packages.push(args[++i]);
         } else if (NPX_VALUE_OPTIONS.has(t)) {
             opts.push(t);
             if (args[i + 1] !== undefined) opts.push(args[++i]);

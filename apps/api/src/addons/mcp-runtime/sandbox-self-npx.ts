@@ -6,9 +6,9 @@
  * 걸려 죽고 도구 호출 제한 시간도 넘긴다. 의존성이 커서(설치본 350여 개) 빈 캐시에서는 서버의 첫 설치도 512m 에서 죽는다 —
  * 그래서 상한도 따로 둔다(격리 실측: 512m 는 첫 설치에서 OOM, 768m 이상은 없음. 설치 뒤 실제 사용은 210MB 안팎).
  *
- * npx 는 설치하기 전에 작업 디렉토리의 `node_modules/.bin`, 그다음 전역 `<prefix>/bin` 에서 같은 이름의 명령을 찾는다. 서버 홈의
- * 전용 폴더를 전역 prefix 로 주고 그 `bin` 에 설치본의 명령을 이어 두면 다시 설치하지 않고 고정한 판이 돈다. 전용 폴더는 띄울 때마다
- * 새로 만들므로 옛 판이 남지 않고, 서버가 만든 파일은 건드리지 않는다(작업 디렉토리에 같은 명령이 있으면 그것이 먼저다).
+ * npx 는 설치하기 전에 작업 디렉토리의 `node_modules/.bin`, 그다음 전역 `<prefix>/bin` 에서 같은 이름의 명령을 찾는다. 새 임시
+ * 폴더를 전역 prefix 로 주고 그 `bin` 에 설치본의 명령을 이어 두면 다시 설치하지 않고 고정한 판이 돈다. 띄울 때마다 새 폴더라 옛 판이
+ * 남지 않고, 볼륨에 있는 것은 지우거나 바꾸지 않는다(작업 디렉토리에 같은 명령이 있으면 그것이 먼저다).
  * 잇지 못하면 prefix 도 주지 않고 종전대로 띄운다.
  *
  * ⚠️ stdout 은 MCP JSON-RPC 통로다 — 찾은 경로는 변수로 받고, 설치 출력은 stderr 로만 나간다.
@@ -20,8 +20,8 @@ import { npmPackageName, shellQuote, splitNpxArgs } from './sandbox-playwright';
 /** 도구 안에서 버전 없이 자기 이름을 `npx` 로 부르는 패키지 — 패키지 이름과 같은 명령을 싣고 있어야 한다 */
 const SELF_NPX_PACKAGES: readonly string[] = ['agentic-flow'];
 
-/** 설치본의 명령을 이어 두는 전용 폴더 — 서버 홈 안이라 쓸 수 있고, 띄울 때마다 지우고 새로 만든다 */
-const LINK_DIR = '.omk-self-npx';
+/** 설치본의 명령을 이어 두는 임시 폴더(mktemp 틀) — 컨테이너의 `/tmp`(tmpfs)라 쓸 수 있고 컨테이너와 함께 사라진다 */
+const LINK_DIR_TEMPLATE = '/tmp/omk-self-npx.XXXXXX';
 
 /**
  * 서버를 띄우는 패키지 스펙이 목록에 있으면 그 스펙. `--package` 를 주면 위치 인자는 실행할 명령이므로, 패키지가 하나이고 같은 이름의
@@ -60,8 +60,8 @@ export function wrapWithSelfNpxLink(command: string, args: string[]): string[] |
     const { opts } = splitNpxArgs(args);
     const yes = opts.includes('-y') || opts.includes('--yes') ? [] : ['-y'];
     const find = q([command, ...yes, ...opts, `--package=${spec}`, '-c', `command -v ${npmPackageName(spec)}`]);
-    // 찾은 것이 실행 파일 하나일 때만 잇는다(여러 줄 출력은 파일이 아니다). 서버 설정이 prefix 를 정했으면 그 값을 따른다.
-    const link = `omk_dir="$HOME/${LINK_DIR}"; rm -rf "$omk_dir"; [ -z "\${npm_config_prefix:-}\${NPM_CONFIG_PREFIX:-}" ] && omk_bin=$(${find} </dev/null)`
-        + ' && [ -f "$omk_bin" ] && [ -x "$omk_bin" ] && mkdir -p "$omk_dir/bin" && ln -s "$(dirname "$omk_bin")"/* "$omk_dir/bin/" && export npm_config_prefix="$omk_dir"';
+    // 서버 설정이 prefix 를 정했으면 그 값을 따른다. 찾은 것이 실행 파일 하나일 때만 잇는다(여러 줄 출력은 파일이 아니다).
+    const link = `[ -z "\${npm_config_prefix:-}\${NPM_CONFIG_PREFIX:-}" ] && omk_bin=$(${find} </dev/null) && [ -f "$omk_bin" ] && [ -x "$omk_bin" ]`
+        + ` && omk_dir=$(mktemp -d ${LINK_DIR_TEMPLATE}) && mkdir "$omk_dir/bin" && ln -s "$(dirname "$omk_bin")"/* "$omk_dir/bin/" && export npm_config_prefix="$omk_dir"`;
     return ['sh', '-c', `${link}; exec ${q([command, ...args])}`];
 }
