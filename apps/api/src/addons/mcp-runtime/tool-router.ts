@@ -43,7 +43,6 @@ import { releaseClock } from './release-clock';
 import { noOwnServerMessage } from './server-name';
 import { toLLMTool, type LLMTool } from './tool-schema';
 import { inputAwareTimer } from './elicitation-bridge';
-import { isConnectionDeathError } from '../../tool-contract/tool-error-classifier';
 import { isToolCircuitOpen } from '../../tool-contract/tool-health';
 import type { UserMCPPool } from './user-pool';
 import type { ExternalMCPClient } from './external-client';
@@ -53,11 +52,6 @@ import { parallelBatch } from '../../workflow/graph-engine';
 import { MCP_TOOL_REFRESH_CONCURRENCY } from '../../config/runtime-limits';
 
 const logger = createLogger('ToolRouter');
-
-/** 도구 결과의 텍스트 본문 — 오류 분류용 */
-function resultText(result: MCPToolResult): string {
-    return (result.content ?? []).map((c) => ('text' in c && typeof c.text === 'string' ? c.text : '')).join('\n');
-}
 
 /**
  * 외부 도구 실행기 함수 타입
@@ -477,10 +471,12 @@ export class ToolRouter implements ExternalToolDispatch {
             if (target) {
                 try {
                     let result = await callTarget(target);
-                    // 종료 감지보다 호출이 먼저 닿은 경우 — 빼고 새로 띄워 같은 서버로 1회만 재시도한다. 중단된 요청은 재시도하지 않는다.
-                    if (result?.isError && !opts?.signal?.aborted && isConnectionDeathError(resultText(result))) {
-                        logger.warn(`사용자 MCP 연결 끊김 — 재기동 후 재시도: ${name}`);
+                    // 종료 감지보다 호출이 먼저 닿은 경우 — 빼고, 다시 불러도 되는 호출이면 새로 띄워 같은 서버로 1회만 재시도한다.
+                    // 이미 실행됐을 수 있는 호출과 중단된 요청은 재시도하지 않는다.
+                    if (result?.connectionLost && !opts?.signal?.aborted) {
+                        logger.warn(`사용자 MCP 연결 끊김 — ${result.connectionLost === 'safe' ? '재기동 후 재시도' : '결과를 몰라 다시 부르지 않음'}: ${name}`);
                         await pool.remove(userId, target.entry.serverId, target.client);
+                        if (result.connectionLost === 'unknown') return result;
                         // 부르는 사이 사용자가 해제했으면 다시 띄우지 않는다 — 그 뒤에 스스로 다시 연결해 둔 것이 있을 때만 쓴다
                         if (releaseClock.isCurrent(target.entry.serverId, since)) await this.ensureUserPool(userId, 'tool-retry', since, opts?.signal);
                         const retry = findTarget();

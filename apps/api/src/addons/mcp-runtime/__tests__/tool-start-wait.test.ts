@@ -10,7 +10,7 @@ import { UserMCPPool } from '../user-pool';
 import type { ExternalMCPClient } from '../external-client';
 
 const pool = new UserMCPPool();
-const ensureUserServers = jest.fn<Promise<void>, [string, string?, { since?: number }?]>();
+const ensureUserServers = jest.fn<Promise<void>, [string, string?, { since?: number; signal?: AbortSignal }?]>();
 jest.mock('../user-pool', () => ({ ...jest.requireActual('../user-pool'), getUserMCPPool: () => pool }));
 jest.mock('../lifecycle-supervisor', () => ({ getLifecycleSupervisor: () => ({ ensureUserServers }) }));
 jest.mock('../own-server', () => ({ ...jest.requireActual('../own-server'), hasConnectedOwnServer: async () => false }));
@@ -32,7 +32,7 @@ function client(result = '목록', isError = false) {
         getStatus: () => ({ serverId: 'mcp_n', serverName: 'notes', status: 'connected', toolCount: 1 }),
         getTools: () => [{ name: 'list', description: '', inputSchema: { type: 'object', properties: {} } }],
         getConfig: () => ({ id: 'mcp_n', name: 'notes', transport_type: 'stdio' }),
-        callTool: jest.fn(async () => ({ content: [{ type: 'text', text: result }], isError })),
+        callTool: jest.fn(async () => ({ content: [{ type: 'text', text: result }], isError, ...(isError ? { connectionLost: 'safe' as const } : {}) })),
         disconnect: jest.fn(async () => undefined),
     };
 }
@@ -80,7 +80,7 @@ it('끊긴 서버를 다시 띄우는 기다림도 중지하면 끝난다', asyn
     const stop = new AbortController();
     setTimeout(() => stop.abort(), 10);
     const [r, ms] = await timed(() => new ToolRouter().executeTool(TOOL, {}, USER, { signal: stop.signal }));
-    expect(ensureUserServers).toHaveBeenCalledWith('3', 'tool-retry', { since: expect.any(Number) });
+    expect(ensureUserServers).toHaveBeenCalledWith('3', 'tool-retry', { since: expect.any(Number), signal: expect.any(AbortSignal) });
     expect(textOf(r)).toContain('중단');
     expect(ms).toBeLessThan(75);
 });
@@ -145,6 +145,35 @@ describe('별칭을 푸는 기다림', () => {
         const [r, ms] = await timed(() => getUnifiedMCPClient().executeToolWithContext('mcp__notes__list', {}, USER, { signal: stop.signal }));
         expect([r.isError, ms < 75]).toEqual([true, true]);
     });
+
+    it('라우터를 바로 부르는 호출에도 중지가 닿는다', async () => {
+        const stop = new AbortController();
+        setTimeout(() => stop.abort(), 10);
+        const [r, ms] = await timed(() => new ToolRouter().executeTool('mcp__notes__list', {}, USER, { signal: stop.signal }));
+        expect([r.isError, ms < 75]).toEqual([true, true]);
+    });
+});
+
+it('기다리기를 그만둔 호출은 서버가 늦게 떠도 실행되지 않는다', async () => {
+    let finish = (): void => undefined;
+    const late = client();
+    ensureUserServers.mockImplementation(() => new Promise<void>((resolve) => { finish = () => { add(late); resolve(); }; }));
+    expect((await new ToolRouter().executeTool(TOOL, {}, USER)).isError).toBe(true);
+    finish();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(late.callTool).not.toHaveBeenCalled();
+});
+
+it('기다리기를 그만두면 시작에 넘긴 신호도 끊는다 — 시간이 다 돼도, 중지해도', async () => {
+    const given: AbortSignal[] = [];
+    ensureUserServers.mockImplementation((_u, _r, opts) => { given.push(opts!.signal!); return never(); });
+    const stop = new AbortController();
+    const waits = [waitForUserPool('3', 'tool-call', 0), waitForUserPool('3', 'tool-call', 0, stop.signal)];
+    await new Promise((r) => setTimeout(r, 10));
+    expect(given.map((g) => g.aborted)).toEqual([false, false]);
+    stop.abort();
+    expect(await Promise.all(waits)).toEqual(['expired', 'aborted']);
+    expect(given.map((g) => g.aborted)).toEqual([true, true]);
 });
 
 it('끝난 기다림은 호출자의 신호에 아무것도 남기지 않고, 이미 끊긴 호출은 서버를 띄우지 않는다', async () => {

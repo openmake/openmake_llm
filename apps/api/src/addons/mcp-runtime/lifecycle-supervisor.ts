@@ -25,7 +25,7 @@ import { randomUUID } from 'crypto';
 import { classifyConnectError, connectFailure, serializeConnectError } from './connect-error';
 import { MCP_SANDBOX_EGRESS_REQUIRED_CODE, MCP_SANDBOX_REQUIRED_CODE } from './sandbox-docker';
 import { releaseClock, stoppedError } from './release-clock';
-import { closeQuietly, closeShared, type Spawn } from './user-spawn';
+import { closeQuietly, closeShared, trackSpawn, waitForSpawns, type Spawn } from './user-spawn';
 import { McpServerDisabledError } from './server-disabled.error';
 import { isMcpShutdownStarted, MCP_SHUTDOWN_STOP_NOTE } from './shutdown-state';
 import { InstallFinisher, raisesInstallMemory } from './install-recovery';
@@ -82,7 +82,7 @@ interface LifecycleSupervisor {
     onUserLogin(userId: string): Promise<void>;
     onUserLogout(userId: string): Promise<void>;
     onChatStart(userId: string, chatId: string, opts?: { startServers?: boolean }): Promise<void>;
-    ensureUserServers(userId: string, ctx?: string, opts?: { startServers?: boolean; since?: number }): Promise<void>;
+    ensureUserServers(userId: string, ctx?: string, opts?: { startServers?: boolean; since?: number; signal?: AbortSignal }): Promise<void>;
     onChatEnd(userId: string, chatId: string): Promise<void>;
     onTaskEnd(userId: string, taskId: string): Promise<void>;
     sweepIdleUsers(now?: number): Promise<string[]>;
@@ -149,9 +149,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
             s.enabled === true,
         );
         logger.info(`onUserLogin u=${userId}: per_session 후보 ${targets.length}개`);
-        await Promise.all(targets.map(s => this.safeSpawn(userId, s.id, since).catch(e => {
-            logger.warn(`spawn 실패 u=${userId} s=${s.id}: ${e}`);
-        })));
+        await waitForSpawns(targets.map((s) => this.startSpawn(userId, s.id, since)));
     }
 
     async onUserLogout(userId: string): Promise<void> {
@@ -181,7 +179,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
      *
      * onChatStart(채팅 시작) 외에 도구 picker 엔드포인트도 호출 — 목록 표시 전 풀 보장.
      */
-    async ensureUserServers(userId: string, ctx = '', opts?: { startServers?: boolean; since?: number }): Promise<void> {
+    async ensureUserServers(userId: string, ctx = '', opts?: { startServers?: boolean; since?: number; signal?: AbortSignal }): Promise<void> {
         if (ctx.startsWith('task=')) {
             const refs = this.taskRefs.get(userId) ?? new Set<string>();
             refs.add(ctx.slice('task='.length));
@@ -198,9 +196,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         });
         const perChat = targets.filter(s => ((s as ServerWithLifecycle).lifecycle ?? 'per_session') === 'per_chat').length;
         logger.info(`ensureUserServers u=${userId} ${ctx}: spawn 후보 ${targets.length}개 (per_chat ${perChat})`);
-        await Promise.all(targets.map(s => this.safeSpawn(userId, s.id, since).catch(e => {
-            logger.warn(`ensureUserServers spawn 실패 s=${s.id}: ${e}`);
-        })));
+        await waitForSpawns(targets.map((s) => this.startSpawn(userId, s.id, since)), opts?.signal);
     }
 
     async onChatEnd(userId: string, chatId: string): Promise<void> {
@@ -368,24 +364,30 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     }
 
     /**
-     * 동시 호출 dedupe — 설치 즉시 spawn 과 채팅의 ensureUserServers 가 같은 서버를
-     * 동시에 spawn 하면 둘 다 풀 검사(get)를 통과해 컨테이너 2개가 뜨고, userPool.add 가
-     * 먼저 등록된 client 를 disconnect 없이 덮어써 프로세스가 누수됐다(2026-09-08 운영 실측 —
-     * 같은 serverId 로 `spawn 완료` 2줄, pid 2개). 진행 중 Promise 를 키(user:server)로
+     * 동시 호출 dedupe — 설치 즉시 spawn 과 채팅의 ensureUserServers 가 같은 서버를 동시에 spawn 하면 둘 다 풀 검사(get)를
+     * 통과해 컨테이너 2개가 뜨고 먼저 등록된 client 가 누수됐다(2026-09-08 운영 실측). 진행 중인 시작을 키(user:server)로
      * 공유해 두 번째 호출자가 같은 client 를 받게 한다. 멈추는 중이거나 해제 전에 출발한 시작은 공유하지 않고, 끝난 뒤 새로 띄운다.
+     * 그사이 해제한 서버면 null.
      */
-    private safeSpawn(userId: string, serverId: string, since: number): Promise<ExternalMCPClient> {
-        if (!releaseClock.isCurrent(serverId, since)) return Promise.reject(stoppedError(serverId));
+    private startSpawn(userId: string, serverId: string, since: number): Spawn | null {
+        if (!releaseClock.isCurrent(serverId, since)) return null;
         const key = `${userId}:${serverId}`;
         this.lastStart.set(key, since);
         const pending = this.inFlightSpawns.get(key);
-        if (pending && !pending.run.stopped && releaseClock.isCurrent(serverId, pending.since)) return pending.done;
+        if (pending && !pending.run.stopped && releaseClock.isCurrent(serverId, pending.since)) return pending;
         const run: Spawn['run'] = { stopped: this.isClosing(), client: null };
         const before = pending?.done.catch(() => undefined) ?? Promise.resolve();
         const done = before.then(() => this.doSpawn(userId, serverId, run, since))
             .finally(() => { if (this.inFlightSpawns.get(key)?.run === run) this.inFlightSpawns.delete(key); });
-        this.inFlightSpawns.set(key, { userId, serverId, run, done, startedAt: new Date().toISOString(), since });
-        return done;
+        const spawn = trackSpawn({ userId, serverId, run, done, startedAt: new Date().toISOString(), since });
+        this.inFlightSpawns.set(key, spawn);
+        return spawn;
+    }
+
+    private async safeSpawn(userId: string, serverId: string, since: number): Promise<ExternalMCPClient> {
+        const spawn = this.startSpawn(userId, serverId, since);
+        if (!spawn) throw stoppedError(serverId);
+        return spawn.done;
     }
 
     /** 멈추는 중인 시작은 시작 중으로 보지 않는다 */
