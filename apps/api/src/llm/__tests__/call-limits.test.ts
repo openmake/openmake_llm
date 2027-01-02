@@ -7,7 +7,7 @@ import { MODEL_CALL_LIMITS } from '../../config/runtime-limits-model-call';
 import { createCallLimiter, repeatedTailPeriod, withOutputCap } from '../call-limits';
 
 describe('요청에 싣는 출력 상한', () => {
-    const at = { external: false, contextTokens: 200_000, inputTokens: 1000 };
+    const at = { external: false, contextTokens: 200_000, inputTokens: () => 1000 };
     it('기본값은 40,000 토큰과 20분이다', () => {
         expect([MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS, MODEL_CALL_LIMITS.MAX_MS]).toEqual([40_000, 1_200_000]);
     });
@@ -17,7 +17,7 @@ describe('요청에 싣는 출력 상한', () => {
         ['외부도 더 큰 값은 줄인다', { num_predict: 90_000 }, { ...at, external: true }, 40_000],
         ['외부는 채우지 않는다', undefined, { ...at, external: true }, undefined],
         ['문맥을 모르면 채우지 않는다', undefined, { ...at, contextTokens: undefined }, undefined],
-        ['문맥에 자리가 모자라면 채우지 않는다', undefined, { ...at, inputTokens: 130_000 }, undefined],
+        ['문맥에 자리가 모자라면 채우지 않는다', undefined, { ...at, inputTokens: () => 130_000 }, undefined],
     ] as const)('%s', (_name, options, p, expected) => {
         const out = withOutputCap(options, p);
         expect(out?.num_predict).toBe(expected);

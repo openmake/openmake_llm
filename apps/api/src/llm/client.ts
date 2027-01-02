@@ -244,7 +244,7 @@ export class LLMClient {
         const effectiveOptions = applyLocalSamplingPreset(
             withOutputCap(fitOptions, {
                 external: this.config.quotaExempt === true, contextTokens: knownContext(poolDecision.model),
-                inputTokens: estimateMessageTokens(effectiveMessages) + (advancedOptions?.tools?.length ? estimateTokens(JSON.stringify(advancedOptions.tools)) : 0),
+                inputTokens: () => estimateMessageTokens(effectiveMessages) + (advancedOptions?.tools?.length ? estimateTokens(JSON.stringify(advancedOptions.tools)) : 0),
             }), advancedOptions?.think, { external: this.config.quotaExempt === true, modelId: poolDecision.model },
         );
 

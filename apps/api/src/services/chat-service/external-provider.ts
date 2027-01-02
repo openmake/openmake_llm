@@ -347,9 +347,8 @@ export async function runExternalStream(
                 // 한 번 더 유도해 답변 본문을 강제한다. (재시도는 1회 — suppressTools 진입 후 break)
                 const noText = !(result.content && result.content.trim());
                 const noTools = !result.toolCalls || result.toolCalls.length === 0;
-                // 길이로 끝난 턴은 다시 묻지 않는다 — 또 그만큼 쓴다
                 endedBy = limitEndOf(result);
-                if (!suppressTools && noText && noTools && !endedBy) {
+                if (!suppressTools && noText && noTools) {
                     // 확정한 위임인데 모델이 작업 목표를 쓰지 못했다 — 아래 강제 도구 규칙(실패로 끝낼 수 있다) 대신 일반 경로로 답한다
                     if (delegating && turn === 0) throw new DelegationNotMadeError('모델이 작업 목표를 쓰지 못했다', thinkingOff);
                     // 필수 도구를 쓰기 전 확정된 빈 stop 은 재질문 대신 내부 전환(외부 하네스 P1 — enforce + EXTERNAL_EMPTY_FALLBACK)
@@ -359,6 +358,7 @@ export async function runExternalStream(
                     const forcedEmpty = forced?.afterEmpty(hasDeterministicAnswerOf(state));
                     if (forcedEmpty === 'keep') break;
                     if (forcedEmpty) throw forcedEmpty;
+                    if (endedBy) break; // 길이로 끝난 턴은 다시 묻지 않는다 — 또 그만큼 쓴다
                     toolRouter.noteEmptyRetry();
                     logger.warn('⚠️ 외부 LLM 빈 응답(텍스트·도구 모두 없음) — 도구 비활성 최종 턴으로 답변 강제');
                     suppressTools = true;

@@ -25,13 +25,14 @@ const INPUT_ESTIMATE_SCALE = 1.25;
  * 외부 공급자에는 받는 이름이 달라 채우지 않는다.
  */
 export function withOutputCap(
-    options: ModelOptions | undefined, p: { external: boolean; contextTokens: number | undefined; inputTokens: number },
+    options: ModelOptions | undefined, p: { external: boolean; contextTokens: number | undefined; inputTokens: () => number },
 ): ModelOptions | undefined {
     const cap = MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS;
     if (cap <= 0) return options;
     if (options?.num_predict !== undefined) return options.num_predict > cap ? { ...options, num_predict: cap } : options;
-    const room = (p.contextTokens ?? 0) - p.inputTokens * INPUT_ESTIMATE_SCALE - CONTEXT_MARGIN_TOKENS;
-    return p.external || room < cap ? options : { ...options, num_predict: cap };
+    if (p.external || !p.contextTokens) return options;
+    const room = p.contextTokens - p.inputTokens() * INPUT_ESTIMATE_SCALE - CONTEXT_MARGIN_TOKENS;
+    return room < cap ? options : { ...options, num_predict: cap };
 }
 
 const KEY_CHARS = 64;
