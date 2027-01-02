@@ -1,0 +1,134 @@
+/**
+ * 답이 끝나기 전에 끊긴 턴 — 실제 HTTP 상류의 조각이 실제 스트림 파서·공급자·도구 루프를 지나 저장 인자가 되기까지.
+ * 쓰다 만 추론과 도구 인자는 본문이 되지 않는다. 막은 것: DB, 사용량 집계, 모델 선택 앞의 파이프라인(processMessage 는 그 끝의 스트림 호출만 한다).
+ */
+process.env.LLM_STREAM_IDLE_TIMEOUT_MS = '150';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+
+const mockEnsureSession = jest.fn();
+const mockSaveAssistant = jest.fn();
+const mockProcessMessage = jest.fn();
+let thought = '';
+
+jest.mock('../../utils/logger', () => ({ createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }) }));
+jest.mock('../../llm/user-quota', () => ({ reserveUserQuota: async () => null, settleUserQuota: async () => undefined }));
+jest.mock('../../llm/request-metrics', () => ({ recordLlmRequestMetric: jest.fn(), classifyLlmError: () => 'unknown' }));
+jest.mock('../../services/cost/cost-ledger-service', () => ({ recordLlmCost: jest.fn(async () => 0) }));
+jest.mock('../request-persistence', () => ({
+    ensureSession: (...a: unknown[]) => mockEnsureSession(...a),
+    saveUserMessage: async () => undefined,
+    saveAssistantMessage: (...a: unknown[]) => mockSaveAssistant(...a),
+}));
+jest.mock('../../services/ChatService', () => ({
+    ChatService: jest.fn().mockImplementation(() => ({
+        processMessage: (...a: unknown[]) => mockProcessMessage(...a),
+        getDelegatedTasks: () => [],
+    })),
+}));
+jest.mock('../tool-calling-path', () => ({ handleToolCallingPath: jest.fn() }));
+jest.mock('../../cluster/manager', () => ({}));
+jest.mock('../../llm', () => ({ ...jest.requireActual('../../llm'), createClient: () => ({ model: 'engine-m' }) }));
+jest.mock('../profile-resolver', () => ({ buildExecutionPlan: () => ({ resolvedEngine: 'engine-m' }) }));
+jest.mock('../slash-command', () => ({ applySlashCommand: async (m: string) => m, languageDetectionInput: (r: string) => r }));
+jest.mock('../../services/chat-service/language-resolver', () => ({ resolveLanguagePolicy: () => undefined }));
+jest.mock('../fast-path-detector', () => ({ detectFastPath: () => ({ matched: false }) }));
+jest.mock('../task-gate-session', () => ({ buildTaskGateSessionInput: () => ({}), startTaskGateSession: () => ({ finish: () => undefined }) }));
+jest.mock('../../services/chat-service/history-summary-cache', () => ({ historySummaryCache: { get: () => null } }));
+jest.mock('../history-presummary', () => ({ scheduleHistoryPresummary: () => undefined }));
+jest.mock('../../providers/provider-router', () => ({ ProviderRouter: jest.fn() }));
+jest.mock('../../data/repositories/external-keys-repo', () => ({ ExternalKeysRepository: jest.fn() }));
+jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({ query: async () => ({ rows: [] }) }) }));
+jest.mock('../../data/conversation-db', () => ({ getConversationDB: () => ({}) }));
+jest.mock('../request-artifacts', () => ({
+    persistResponseArtifacts: async (r: string) => ({ cleanedResponse: r, extractedArtifacts: [] }),
+}));
+jest.mock('../request-branch-meta', () => ({ validateBranchMeta: async () => undefined }));
+jest.mock('../../data/message-images', () => ({ loadStoredMessageImages: async () => [] }));
+jest.mock('../../services/chat-service/thinking-summarizer', () => ({
+    createThinkingSummarySession: () => ({ startFinal: async () => undefined, onThinking: (t: string) => { thought += t; }, getThinking: () => thought }),
+}));
+
+import { ChatRequestHandler } from '../request-handler';
+import type { ChatRequestParams } from '../request-handler-types';
+import { LLMClient } from '../../llm/client';
+import { LocalLLMProvider } from '../../providers/local-llm-provider';
+import { streamFromExternalProvider } from '../../services/chat-service/external-fallback';
+
+type Args = Parameters<typeof streamFromExternalProvider>;
+const sse = (delta: unknown, finish: string | null = null): string =>
+    `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', model: 'm', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+const field = (text: string): string => sse({ reasoning_content: text });
+const text = (content: string): string => sse({ content });
+const ROLE = sse({ role: 'assistant', content: '' });
+const TOOL = sse({ tool_calls: [{ index: 0, id: 'c', type: 'function', function: { name: 'write', arguments: '{"a":"쓰다 만 인자' } }] });
+const DONE = `${sse({}, 'stop')}data: [DONE]\n\n`;
+
+let chunks = '';
+let ends = false;
+let onServed: () => void = () => undefined;
+const server = createServer((req, res) => {
+    req.resume();
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    if (ends) res.end(chunks); else res.write(chunks);
+    onServed();
+});
+beforeAll(async () => { server.listen(0, '127.0.0.1'); await once(server, 'listening'); });
+afterAll(() => { server.closeAllConnections(); server.close(); });
+
+/** 한 턴 — 조각을 보낸 뒤 상류가 조용해지거나(stall), 조용한 채로 사용자가 중지한다(stop). both 는 시한과 중지가 함께 온다. */
+async function turn(received: string, how: 'stall' | 'stop' | 'both' | 'done', thinkingMode?: boolean) {
+    chunks = received;
+    ends = how === 'done';
+    thought = '';
+    const abort = new AbortController();
+    onServed = () => { if (how === 'stop' || how === 'both') setTimeout(() => abort.abort(), how === 'stop' ? 60 : 150); };
+    mockEnsureSession.mockReset().mockResolvedValue('s-new-01');
+    mockSaveAssistant.mockReset().mockResolvedValue(undefined);
+    mockProcessMessage.mockReset().mockImplementation(async (req: Record<string, unknown>, onToken: (t: string) => void, ...rest: unknown[]) => {
+        const onThinking = rest[4] as (t: string) => void;
+        const provider = new LocalLLMProvider(new LLMClient({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, model: 'm', timeout: 10_000 }));
+        jest.spyOn(provider, 'getCapabilities').mockReturnValue({ ...provider.getCapabilities('m'), thinking: true });
+        return streamFromExternalProvider(
+            { currentUserContext: { userId: 'u1', role: 'user' }, allowedTools: [], providerRouter: { resolve: jest.fn(), getExternalKeysRepo: () => ({}) } } as unknown as Args[0],
+            { providerId: 'local-llm', modelId: 'm', fullId: 'local-llm:m', provider } as unknown as Args[1],
+            { ...req, message: 'q', userId: 'u1', userRole: 'user', thinkingMode } as unknown as Args[2],
+            (t, thinking) => { if (thinking) onThinking(thinking); else onToken(t); },
+        );
+    });
+    const shown: string[] = [];
+    let session = '';
+    const error = await ChatRequestHandler.processChat({
+        message: '안녕', model: 'm1', userContext: { authenticatedUserId: 'u1', userRole: 'user', userId: 'u1' }, clusterManager: { getBestNode: () => undefined },
+        clientMessageId: 'm-1', abortSignal: abort.signal, onToken: (t: string) => { shown.push(t); }, onSessionReady: (id: string) => { session = id; },
+    } as unknown as ChatRequestParams).then(() => undefined, (e: Error) => e);
+    return { error, shown: shown.join(''), session, saves: mockSaveAssistant.mock.calls.map(([id, , content, , , persist, thinking, meta]) => ({ id, content, persist, thinking, interrupted: meta?.interruptedAt instanceof Date })) };
+}
+
+describe.each(['stall', 'stop', 'both'] as const)('끝나기 전에 끊긴 턴(%s)', (how) => {
+    it.each([
+        ['추론을 켠 턴에서 본문으로 흘러온 생각이 닫히기 전에', ROLE + text('아직 답을 정하지 못했고 더 생각해 보면'), true, '', '아직 답을 정하지 못했고 더 생각해 보면'],
+        ['추론 필드만 받고', ROLE + field('먼저 따져 보자'), undefined, '', '먼저 따져 보자'],
+        ['추론을 켠 턴에서 추론 필드만 받고', ROLE + field('먼저 따져 보자'), true, '', '먼저 따져 보자'],
+        ['추론 뒤 도구 인자를 쓰다가', ROLE + field('도구를 쓰자') + TOOL, undefined, '', '도구를 쓰자'],
+        ['본문 뒤 도구 인자를 쓰다가', ROLE + field('도구를 쓰자') + text('파일을 쓸게요.') + TOOL, undefined, '파일을 쓸게요.', '도구를 쓰자'],
+        ['생각을 닫고 본문을 쓰다가', ROLE + text('생각했다</think>여기까지'), true, '여기까지', '생각했다'],
+    ])('%s — 본문으로 확인된 글만 본문으로, 한 번만 저장한다', async (_name, received, thinkingMode, content, thinking) => {
+        const r = await turn(received, how, thinkingMode);
+        expect(r.error).toBeInstanceOf(Error);
+        expect(r.shown).toBe(content);
+        expect(r.saves).toEqual([{ id: 's-new-01', content, persist: true, thinking, interrupted: true }]);
+        expect(r.session).toBe('s-new-01');
+    });
+});
+
+it.each([
+    ['추론 필드로', field('답은 3 입니다.'), undefined],
+    ['추론을 켠 턴에서 본문으로', text('답은 3 입니다.'), true],
+])('끝까지 온 답이 추론뿐이면(%s) 지금처럼 그것을 답으로 쓴다', async (_name, received, thinkingMode) => {
+    const r = await turn(ROLE + received + DONE, 'done', thinkingMode);
+    expect(r.error).toBeUndefined();
+    expect(r.shown).toBe('답은 3 입니다.');
+    expect(r.saves).toMatchObject([{ content: '답은 3 입니다.', interrupted: false }]);
+});
