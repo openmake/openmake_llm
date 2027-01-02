@@ -1,5 +1,5 @@
 /**
- * 답을 만드는 동안 접속 토큰이 만료되면 — 답의 실패로 읽힐 안내 없이 닫고, 새 토큰으로 다시 붙은 화면이 그 답을 이어받는다.
+ * 답을 만드는 동안 접속 토큰이 만료되면 — 답이 끝날 때까지 같은 연결을 닫지 않고, 그동안 새 일은 받지 않는다. 끝나면 만료로 닫는다.
  * 실제 ws 서버·클라이언트로 실제 WebSocketHandler 와 이어받기 레지스트리를 돈다. 막은 것: 인증·Origin 판정·도구 목록·채팅 처리·분석 집계.
  */
 process.env.WS_STREAM_DETACH_GRACE_MS = '400';
@@ -7,6 +7,7 @@ process.env.WS_STREAM_DETACH_GRACE_MS = '400';
 import { EventEmitter } from 'events';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { ClusterManager } from '../../cluster/manager';
+import { emitUserAuthRevoked } from '../../utils/event-bus';
 
 type AuthResult = { userId: string | null; userRole: string; authMethod?: string; tokenExpiresAtMs?: number };
 let authResult: AuthResult = { userId: 'u-exp', userRole: 'user', authMethod: 'cookie' };
@@ -86,6 +87,7 @@ describe('접속 토큰 만료 (실제 소켓)', () => {
         const registry = getInFlightStreamRegistry();
         let entry: ReturnType<typeof registry.open> | undefined;
         handleChatMessage.mockImplementation(async (ws: Parameters<typeof resolveStreamKey>[0]) => {
+            ws._abortController = abort;
             entry = registry.open(resolveStreamKey(ws)!, ws, abort);
             registry.send(entry, { type: 'token', token: '앞부분' });
         });
@@ -93,59 +95,61 @@ describe('접속 토큰 만료 (실제 소켓)', () => {
     }
     const errors = (received: Event[]): unknown[] => received.filter((m) => m.type === 'error').map((m) => m.message);
 
-    it('만드는 중이면 안내 없이 1008 로 닫고, 다시 붙은 소켓이 앞부분과 나머지를 받는다', async () => {
+    /** 답을 만드는 중에 토큰이 만료된 연결 */
+    async function expiredWhileGenerating() {
         const turn = generating();
-        expiresIn(250);
-        const first = await open();
-        first.client.send(JSON.stringify({ type: 'chat', message: 'q' }));
-        await until(() => first.received.some((m) => m.type === 'token'));
-        await wait(260);
-        first.client.send(JSON.stringify({ type: 'ping' }));
-        await until(() => first.closed() !== null);
-        expect(first.closed()).toBe(1008);
-        expect(errors(first.received)).toEqual([]);
-
-        expiresIn(60_000);
-        const second = await open();
-        second.client.send(JSON.stringify({ type: 'resume' }));
-        await until(() => second.received.some((m) => m.type === 'stream_resume'));
-        expect(second.received.find((m) => m.type === 'stream_resume')).toMatchObject({ content: '앞부분' });
-        turn.say({ type: 'token', token: '뒷부분' });
-        await until(() => second.received.some((m) => m.token === '뒷부분'));
-        await wait(450); // 이어받았으므로 유예가 지나도 끊기지 않는다
-        expect(turn.signal.aborted).toBe(false);
-        turn.finish();
-    });
-
-    it('메시지를 보내지 않는 연결도 심박이 만료 전에 알리고, 만료되면 같은 길로 닫는다', async () => {
-        const turn = generating();
-        expiresIn(400);
+        expiresIn(150);
         const c = await open();
         c.client.send(JSON.stringify({ type: 'chat', message: 'q' }));
         await until(() => c.received.some((m) => m.type === 'token'));
-        c.received.length = 0;
-        (handler as unknown as { clients: Set<{ _lastExpiryWarningAtMs?: number }> }).clients.forEach((w) => { w._lastExpiryWarningAtMs = 0; });
+        await wait(160);
+        return { turn, ...c };
+    }
+    const send = async (c: { client: WebSocket }, message: Event): Promise<void> => { c.client.send(JSON.stringify(message)); await wait(40); };
+
+    it('메시지와 심박이 와도 닫지 않고 답을 끝까지 같은 연결로 보낸다', async () => {
+        const c = await expiredWhileGenerating();
+        await send(c, { type: 'ping' });
         beat();
-        await until(() => c.received.some((m) => m.type === 'token_warning'));
-        await wait(400);
-        beat();
-        await until(() => c.closed() !== null);
-        expect([c.closed(), c.reason(), errors(c.received), turn.signal.aborted]).toEqual([1008, 'token_expired', [], false]);
-        turn.finish();
+        c.turn.say({ type: 'token', token: '뒷부분' });
+        await until(() => c.received.some((m) => m.token === '뒷부분'));
+        expect([c.closed(), errors(c.received), c.turn.signal.aborted]).toEqual([null, [], false]);
+        expect(c.received.some((m) => m.type === 'pong')).toBe(true);
+        c.turn.finish();
     });
 
-    it('아무도 이어받지 않으면 유예 뒤에 모델 요청을 취소한다', async () => {
-        const turn = generating();
-        expiresIn(200);
-        const c = await open();
-        c.client.send(JSON.stringify({ type: 'chat', message: 'q' }));
-        await until(() => c.received.some((m) => m.type === 'token'));
-        await wait(210);
-        c.client.send(JSON.stringify({ type: 'ping' }));
+    it.each([['chat', [M.ko.tokenExpired]], ['resume', [M.ko.tokenExpired]], ['request_agents', []], ['agent_task_resume', []]])(
+        '그동안 온 %s 는 받지 않는다 — 연결과 만들던 답은 그대로다', async (type, told) => {
+            const c = await expiredWhileGenerating();
+            const before = c.received.length;
+            await send(c, { type, message: '새 질문' });
+            expect(c.received.slice(before).map((m) => m.message)).toEqual(told);
+            expect([handleChatMessage.mock.calls.length, c.closed(), c.turn.signal.aborted]).toEqual([1, null, false]);
+            c.turn.say({ type: 'token', token: '뒷부분' });
+            await until(() => c.received.some((m) => m.token === '뒷부분'));
+            c.turn.finish();
+        });
+
+    it('그동안에도 만들던 답은 멈출 수 있다', async () => {
+        const c = await expiredWhileGenerating();
+        await send(c, { type: 'abort' });
+        expect(c.turn.signal.aborted).toBe(true);
+    });
+
+    it.each([['다음 메시지', (c: { client: WebSocket }) => send(c, { type: 'ping' }), 1008, [M.ko.tokenExpired]], ['다음 심박', async () => beat(), 1006, []]] as const)(
+        '답이 끝나면 %s에서 만료로 닫는다', async (_name, next, code, told) => {
+            const c = await expiredWhileGenerating();
+            c.turn.finish();
+            await next(c);
+            await until(() => c.closed() !== null);
+            expect([c.closed(), errors(c.received)]).toEqual([code, told]);
+        });
+
+    it('계정이 막히면 미루던 연결도 바로 끊고 만들던 답을 멈춘다', async () => {
+        const c = await expiredWhileGenerating();
+        emitUserAuthRevoked({ userId: 'u-exp', reason: 'account_disabled' });
         await until(() => c.closed() !== null);
-        expect(turn.signal.aborted).toBe(false);
-        await until(() => turn.signal.aborted);
-        expect(getInFlightStreamRegistry().size).toBe(0);
+        expect([c.closed(), c.reason(), c.turn.signal.aborted]).toEqual([1008, 'auth_revoked', true]);
     });
 
     it('만드는 답이 없으면 만료를 알리고 닫는다', async () => {

@@ -1,52 +1,37 @@
 /**
- * 접속 토큰의 만료 — 가까우면 알리고, 지나면 닫으며 만들던 답을 이어받기 유예로 넘긴다.
+ * 접속 토큰이 만료된 연결 — 답을 만드는 중이면 닫기를 미루고, 그동안은 새 일을 받지 않는다.
+ * 답이 끝나면 다음 메시지나 다음 심박에서 만료로 닫는다. 계정이 막히거나 자격이 폐기된 연결은 여기를 거치지 않고 바로 끊는다(ws-user-eviction).
  *
  * @module sockets/ws-token-expiry
  */
 import type { WebSocket } from 'ws';
-import { WS_LIMITS } from '../config/timeouts';
 import { createLogger } from '../utils/logger';
-import { closeExpiredBridge } from './ws-bridge-handler';
 import { connectionErrorFrame } from './ws-connection-locales';
-import { getInFlightStreamRegistry } from './ws-stream-registry';
-import type { ExtendedWebSocket } from './ws-types';
+import type { ExtendedWebSocket, WSMessage } from './ws-types';
 
 const log = createLogger('WebSocketHandler');
+const deferred = new WeakSet<ExtendedWebSocket>();
+
+/** 만료됐지만 답을 만드는 중이라 닫기를 미루는 연결인가 — 미룰 때 한 번 적는다 */
+export function defersExpiry(extWs: ExtendedWebSocket): boolean {
+    if (!extWs._abortController) return false;
+    if (!deferred.has(extWs)) {
+        deferred.add(extWs);
+        log.info('[WS] 인증 토큰 만료 — 답을 만드는 중이라 끝날 때까지 연결을 닫지 않는다');
+    }
+    return true;
+}
+
+/** 만료된 동안에도 받는 것 — 만들던 답을 멈추는 것과 토큰을 새로 내는 것 */
+const ACCEPTED: ReadonlySet<string> = new Set<WSMessage['type']>(['abort', 'refresh']);
 
 /**
- * 접속 토큰이 만료된 연결을 닫는다 — 메시지를 받을 때와 심박이 같은 길을 쓴다.
- * 만들던 답은 이어받기 유예로 넘긴다. 그때는 안내를 보내지 않는다: 화면에서 그 답의 실패로 읽힌다. 화면은 사유를 보고 토큰을 갱신한 뒤 다시 붙어 이어받는다.
+ * 닫기를 미룬 연결에 온 메시지를 거절한다. @returns 거절했는가
+ * 새 질문과 이어받기에는 만료를 알린다. 그 밖의 요청은 적기만 한다 — 화면은 오류 안내를 만들던 답의 실패로 읽는다.
  */
-export function closeExpired(ws: WebSocket, notify: boolean, unregister: () => void): void {
-    const extWs = ws as ExtendedWebSocket;
-    const resumable = releaseStream(extWs);
-    log.info(`[WS] 인증 토큰 만료 → 연결 종료 (이어받을 답 ${resumable ? '있음' : '없음'})`);
-    if (notify && !resumable) ws.send(connectionErrorFrame(extWs._noticeLanguage, 'tokenExpired'));
-    unregister();
-    // 키가 만료된 브리지 연결은 따로 정한 사유로 닫는다(앱이 만료를 알린다)
-    if (!closeExpiredBridge(ws)) ws.close(1008, 'token_expired');
-}
-
-/** 만들던 답을 이어받기 유예로 넘긴다 — 이어받을 수 없는 답이면 바로 멈춘다. @returns 이어받을 수 있는가 */
-export function releaseStream(extWs: ExtendedWebSocket): boolean {
-    if (getInFlightStreamRegistry().detach(extWs)) return true;
-    extWs._abortController?.abort();
-    extWs._abortController = null;
-    return false;
-}
-
-/** 만료가 가까우면 알린다 — 메시지가 없는 연결도 심박마다 본다 */
-export function warnExpiry(ws: WebSocket): void {
-    const extWs = ws as ExtendedWebSocket;
-    if (extWs._authTokenExpiresAtMs) {
-        const now = Date.now();
-        const remainingMs = extWs._authTokenExpiresAtMs - now;
-        if (remainingMs > 0 && remainingMs <= WS_LIMITS.AUTH_EXPIRY_WARNING_WINDOW_MS) {
-            const warnedAt = extWs._lastExpiryWarningAtMs || 0;
-            if (now - warnedAt > WS_LIMITS.AUTH_EXPIRY_WARNING_COOLDOWN_MS) {
-                ws.send(JSON.stringify({ type: 'token_warning', message: '인증 토큰이 곧 만료됩니다. refresh 메시지로 토큰을 갱신하세요.' }));
-                extWs._lastExpiryWarningAtMs = now;
-            }
-        }
-    }
+export function refuseWhileExpired(ws: WebSocket, type: unknown): boolean {
+    if (typeof type === 'string' && ACCEPTED.has(type)) return false;
+    log.info('[WS] 인증 토큰이 만료된 연결의 요청을 거절했다');
+    if (type === 'chat' || type === 'resume') ws.send(connectionErrorFrame((ws as ExtendedWebSocket)._noticeLanguage, 'tokenExpired'));
+    return true;
 }

@@ -52,8 +52,8 @@ import { connectionErrorFrame, connectionNoticeLanguage, nextConnectionNoticeLan
 import { replyToAppPing } from './ws-app-ping';
 import { handleRequestAgents } from './ws-agents-handler';
 import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
-import { handleBridgeMessage } from './ws-bridge-handler';
-import { closeExpired, releaseStream, warnExpiry } from './ws-token-expiry';
+import { handleBridgeMessage, closeExpiredBridge } from './ws-bridge-handler';
+import { defersExpiry, refuseWhileExpired } from './ws-token-expiry';
 import { allowApiKeyMessage, connectionHasScope } from './ws-api-key-gate';
 import { API_KEY_ACCESS } from '../config/api-key-scopes';
 import { withSpan } from '../observability/otel';
@@ -292,6 +292,7 @@ export class WebSocketHandler {
                             return;
                         }
                         if (replyToAppPing(ws, msg)) return; // 앱 수준 생존 확인 — 빈도 제한·활동·로그 밖(ws-app-ping)
+                        if (this.isTokenExpired(extWs) && refuseWhileExpired(ws, msg?.type)) return; // 답을 만드는 중이라 닫기를 미룬 연결
 
                         log.debug(`[WS] 메시지 수신: type=${msg.type}`);
                         this.touchActivity(extWs);
@@ -448,18 +449,23 @@ export class WebSocketHandler {
     private startHeartbeat(): void {
         this.heartbeatInterval = setInterval(() => {
             // 🔒 Phase 3: 순회 중 삭제 방지 — 먼저 좀비 연결을 수집 후 일괄 처리
-            const deadConnections = sweepHeartbeat(this.clients, (w: ExtendedWebSocket) => this.isTokenExpired(w));
+            const deadConnections = sweepHeartbeat(this.clients, (w: ExtendedWebSocket) => this.isTokenExpired(w) && !defersExpiry(w));
 
             // 수집된 좀비 연결 일괄 종료 (Set 순회 완료 후)
             for (const { ws, reason } of deadConnections) {
                 const extWs = ws as ExtendedWebSocket;
-                if (reason === 'token_expired') { closeExpired(ws, false, () => this.unregisterConnection(ws)); continue; }
-                log.info(`[WS] 하트비트 미응답 → 연결 종료: userId=${extWs._authenticatedUserId || 'anonymous'}`);
-                releaseStream(extWs);
+                log.info(reason === 'token_expired'
+                    ? '[WS] 인증 토큰 만료 → 연결 종료'
+                    : `[WS] 하트비트 미응답 → 연결 종료: userId=${extWs._authenticatedUserId || 'anonymous'}`);
+                // 진행 중 생성은 detach(유예 후 abort) — 이어받기 대상이 아니면 즉시 중단
+                if (!getInFlightStreamRegistry().detach(extWs) && extWs._abortController) {
+                    extWs._abortController.abort();
+                    extWs._abortController = null;
+                }
                 this.unregisterConnection(ws);
-                ws.terminate();
+                // 키가 만료된 브리지 연결은 사유를 실어 닫는다(앱이 만료를 알린다) — 그 밖은 종전대로 terminate
+                if (!(reason === 'token_expired' && closeExpiredBridge(ws))) ws.terminate();
             }
-            for (const ws of this.clients) warnExpiry(ws);
         }, WEBSOCKET_TIMEOUTS.HEARTBEAT_INTERVAL_MS); // 30초 주기
         // Allow process to exit during tests — don't hold event loop
         if (this.heartbeatInterval && typeof this.heartbeatInterval === 'object' && 'unref' in this.heartbeatInterval) {
@@ -493,11 +499,25 @@ export class WebSocketHandler {
         const extWs = ws as ExtendedWebSocket;
 
         if (this.isTokenExpired(extWs)) {
-            closeExpired(ws, true, () => this.unregisterConnection(ws));
+            if (defersExpiry(extWs)) return true;
+            ws.send(connectionErrorFrame(extWs._noticeLanguage, 'tokenExpired'));
+            this.unregisterConnection(ws);
+            ws.close(1008, 'token_expired');
             return false;
         }
 
-        warnExpiry(ws);
+        if (extWs._authTokenExpiresAtMs) {
+            const now = Date.now();
+            const remainingMs = extWs._authTokenExpiresAtMs - now;
+            if (remainingMs > 0 && remainingMs <= WS_LIMITS.AUTH_EXPIRY_WARNING_WINDOW_MS) {
+                const warnedAt = extWs._lastExpiryWarningAtMs || 0;
+                if (now - warnedAt > WS_LIMITS.AUTH_EXPIRY_WARNING_COOLDOWN_MS) {
+                    ws.send(JSON.stringify({ type: 'token_warning', message: '인증 토큰이 곧 만료됩니다. refresh 메시지로 토큰을 갱신하세요.' }));
+                    extWs._lastExpiryWarningAtMs = now;
+                }
+            }
+        }
+
         return true;
     }
 

@@ -14,7 +14,6 @@ import { NextIntlClientProvider } from 'next-intl';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ko from '../../apps/web/messages/ko.json';
 import { useChatSocket } from '../../apps/web/lib/use-chat-socket';
-import { CLIENT_TIMING } from '../../apps/web/lib/config';
 import { useAppStore } from '../../apps/web/lib/store';
 import { canResumeInto, saveStreamResumeMarker, takeStreamResumeMarker } from '../../apps/web/lib/stream-resume-marker';
 
@@ -31,7 +30,7 @@ class FakeWebSocket {
   sent: Array<Record<string, unknown>> = [];
   onopen: (() => void) | null = null;
   onmessage: ((ev: { data: string }) => void) | null = null;
-  onclose: ((ev?: { code: number; reason: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
   constructor(readonly url: string) {
     FakeWebSocket.all.push(this);
@@ -41,12 +40,9 @@ class FakeWebSocket {
     this.sent.push(JSON.parse(data));
   }
   close() {
-    this.closedByServer();
-  }
-  closedByServer(ev?: { code: number; reason: string }) {
     if (this.readyState === 3) return;
     this.readyState = 3;
-    this.onclose?.(ev);
+    this.onclose?.();
   }
   open() {
     this.readyState = 1;
@@ -92,9 +88,8 @@ async function mountSocket(opts: { marker?: Record<string, unknown>; openMarker?
   useAppStore.getState().clearChat();
   useAppStore.setState({ authResolved: true, isGenerating: false });
   opts.before?.();
-  let chat!: ReturnType<typeof useChatSocket>;
   function Probe() {
-    chat = useChatSocket();
+    useChatSocket();
     return null;
   }
   const root: Root = createRoot(document.getElementById('root')!);
@@ -109,7 +104,6 @@ async function mountSocket(opts: { marker?: Record<string, unknown>; openMarker?
   await settle(10);
   return {
     dom, fetched, settle,
-    chat: () => chat,
     ws: () => FakeWebSocket.all[FakeWebSocket.all.length - 1],
     serverSays: async (ev: Record<string, unknown>) => {
       const ws = FakeWebSocket.all[FakeWebSocket.all.length - 1];
@@ -173,202 +167,6 @@ test('표식이 있으면 그 대화를 열고, 소켓이 열릴 때 resume{stre
   } finally {
     await h.cleanup();
   }
-});
-
-test('만드는 중에 소켓이 안내 없이 닫히면 실패로 보이지 않고, 새 소켓이 이어받기를 보낸다', async () => {
-  const v = await mountSocket({});
-  try {
-    const first = v.ws();
-    await act(async () => { first.open(); });
-    useAppStore.setState({ chatHistory: [{ role: 'user', content: '질문' }] as never });
-    await act(async () => { useAppStore.getState().setStreaming(true); });
-    await v.serverSays({ type: 'token', token: '앞부분', streamId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', seq: 1 });
-    await act(async () => { first.close(); });
-    for (let i = 0; i < 40 && v.ws() === first; i++) await v.settle(50);
-    await act(async () => { v.ws().open(); });
-    assert.deepEqual(v.ws().resumes().map((m) => m.streamId), ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
-    assert.deepEqual(useAppStore.getState().chatHistory.map((m) => m.role), ['user', 'assistant']);
-    await v.serverSays({ type: 'stream_resume', content: '앞부분과 뒷부분', thinking: '', streamId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', seq: 2 });
-    assert.equal(useAppStore.getState().isGenerating, true);
-    assert.equal(useAppStore.getState().chatHistory.at(-1)?.content, '앞부분과 뒷부분');
-  } finally { await v.cleanup(); }
-});
-
-/** 로그인한 사용자가 답을 받는 중에 접속 토큰이 만료돼 닫힌다. refresh 와 auth/me 의 답은 시험이 정한다 */
-async function expireWhileStreaming(opts: { refresh: () => Promise<number>; account: string | null | (() => string | null); code?: number; reason?: string; idle?: boolean }) {
-  const calls: string[] = [];
-  const v = await mountSocket({});
-  const base = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const path = new URL(String(input), 'http://localhost').pathname;
-    if (path === '/api/auth/refresh') {
-      calls.push('refresh');
-      const status = await opts.refresh();
-      return Response.json({ success: status === 200 }, { status });
-    }
-    if (path === '/api/auth/me') {
-      calls.push('me');
-      const account = typeof opts.account === 'function' ? opts.account() : opts.account;
-      return Response.json({ success: true, data: { user: account === null ? null : { id: account, role: 'user' } } });
-    }
-    return base(input, init);
-  }) as typeof fetch;
-  const first = v.ws();
-  await act(async () => { first.open(); });
-  useAppStore.setState({
-    auth: { currentUser: { id: 'u1' } as never, isGuestMode: false },
-    chatHistory: [{ role: 'user', content: '질문' }] as never,
-  });
-  if (!opts.idle) await act(async () => { useAppStore.getState().setStreaming(true); });
-  if (!opts.idle) await v.serverSays({ type: 'token', token: '앞부분', streamId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', seq: 1 });
-  await act(async () => { first.closedByServer({ code: opts.code ?? 1008, reason: opts.reason ?? 'token_expired' }); });
-  const next = async () => {
-    for (let i = 0; i < 40 && v.ws() === first; i++) await v.settle(50);
-    assert.notEqual(v.ws(), first, '새 소켓이 없다');
-    await act(async () => { v.ws().open(); });
-    return v.ws();
-  };
-  /** 갱신 요청이 나갈 때까지 */
-  const asked = async () => {
-    for (let i = 0; i < 40 && !calls.includes('refresh'); i++) await v.settle(5);
-  };
-  const cleanup = async () => {
-    useAppStore.setState({ auth: { currentUser: null, isGuestMode: true } });
-    await v.cleanup();
-  };
-  return { v, first, calls, next, asked, cleanup };
-}
-
-test('접속 토큰이 만료돼 닫히면 갱신과 계정 확인이 끝난 뒤에만 다시 붙어 이어받는다', async () => {
-  let renewed!: (status: number) => void;
-  const h = await expireWhileStreaming({ refresh: () => new Promise((r) => { renewed = r; }), account: 'u1' });
-  try {
-    await act(async () => { h.v.dom.window.dispatchEvent(new h.v.dom.window.Event('online')); }); // 네트워크가 돌아왔다는 알림도 서둘러 붙게 한다
-    await h.v.settle(1500); // 보통의 재연결이면 벌써 붙었을 시간
-    assert.equal(h.v.ws(), h.first, '갱신하는 동안 붙지 않는다');
-    renewed(200);
-    const ws = await h.next();
-    assert.deepEqual(h.calls, ['refresh', 'me']);
-    assert.deepEqual(ws.resumes().map((m) => m.streamId), ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
-  } finally { await h.cleanup(); }
-});
-
-for (const [name, status, account] of [
-  ['갱신하지 못하면', 401, 'u1'], ['다른 계정이 되었으면', 200, 'u2'], ['로그인이 풀렸으면', 200, null],
-] as const) {
-  test(`접속 토큰이 만료돼 닫힌 뒤 ${name} 이어받지 않고 끝낸다`, async () => {
-    const h = await expireWhileStreaming({ refresh: async () => status, account });
-    try {
-      const ws = await h.next();
-      await h.v.settle(50);
-      assert.deepEqual(ws.resumes(), []);
-      assert.equal(useAppStore.getState().isGenerating, false);
-      assert.equal(useAppStore.getState().chatHistory.at(-1)?.role, 'system', '끊겼다고 알린다');
-    } finally { await h.cleanup(); }
-  });
-}
-
-const STREAM_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const chatsOf = (ws: FakeWebSocket) => ws.sent.filter((m) => m.type === 'chat');
-const files = [{ name: 'a.txt', content: 'x' }] as never;
-
-test('갱신을 기다리는 동안 온 새 질문은 받지 않는다 — 같은 계정으로 확인된 뒤에 보낼 수 있다', async () => {
-  let renewed!: (status: number) => void;
-  const h = await expireWhileStreaming({ refresh: () => new Promise((r) => { renewed = r; }), account: 'u1', idle: true });
-  try {
-    await h.asked();
-    let accepted = true;
-    await act(async () => { accepted = h.v.chat().sendChat('새 질문', undefined, files); });
-    assert.equal(accepted, false, '입력창이 글과 첨부를 그대로 둔다');
-    assert.equal(useAppStore.getState().chatHistory.filter((m) => m.content === '새 질문').length, 0);
-    renewed(200);
-    const ws = await h.next();
-    assert.equal(chatsOf(ws).length, 0, '받지 않은 질문은 나중에도 나가지 않는다');
-    await act(async () => { accepted = h.v.chat().sendChat('새 질문', undefined, files); });
-    assert.deepEqual([accepted, chatsOf(ws).length], [true, 1]);
-  } finally { await h.cleanup(); }
-});
-
-test('계정이 바뀌었으면 화면의 로그인 상태를 맞춘 뒤에 붙는다', async () => {
-  const h = await expireWhileStreaming({ refresh: async () => 200, account: 'u2', idle: true });
-  try {
-    await h.next();
-    assert.equal(useAppStore.getState().auth.currentUser?.id, 'u2');
-  } finally { await h.cleanup(); }
-});
-
-test('확인하지 못하면 붙지도 보내지도 않고, 다시 확인한 뒤에 붙는다', async () => {
-  let down = true;
-  const h = await expireWhileStreaming({
-    refresh: async () => (down ? 503 : 200), account: () => { if (down) throw new TypeError('network'); return 'u1'; }, idle: true,
-  });
-  try {
-    await h.v.settle(300);
-    assert.equal(h.v.ws(), h.first);
-    let accepted = true;
-    await act(async () => { accepted = h.v.chat().sendChat('새 질문'); });
-    assert.equal(accepted, false);
-    down = false;
-    await h.next();
-    assert.equal(useAppStore.getState().auth.currentUser?.id, 'u1');
-  } finally { await h.cleanup(); }
-});
-
-for (const [name, leave] of [
-  ['다른 대화로 바꾸면', () => useAppStore.setState({ currentSessionId: 's-b', chatHistory: [{ role: 'user', content: 'B' }] as never })],
-  ['대화를 지우면', () => useAppStore.getState().clearChat()],
-] as const) {
-  test(`갱신을 기다리는 동안 ${name} 이어받지 않는다 — 늦게 온 옛 답도 그리지 않는다`, async () => {
-    let renewed!: (status: number) => void;
-    const h = await expireWhileStreaming({ refresh: () => new Promise((r) => { renewed = r; }), account: 'u1' });
-    try {
-      await h.asked();
-      await act(async () => { leave(); });
-      const shown = JSON.stringify(useAppStore.getState().chatHistory);
-      renewed(200);
-      const ws = await h.next();
-      assert.equal(ws.resumes().length, 0);
-      await h.v.serverSays({ type: 'stream_resume', content: '옛 답', thinking: '', streamId: STREAM_A, seq: 2, sessionId: 's-a' });
-      assert.equal(JSON.stringify(useAppStore.getState().chatHistory), shown);
-      assert.equal(useAppStore.getState().isGenerating, false);
-    } finally { await h.cleanup(); }
-  });
-
-  test(`이어받기를 청한 뒤 스냅샷이 오기 전에 ${name} 그 답을 멈추고 그리지 않는다`, async () => {
-    const h = await expireWhileStreaming({ refresh: async () => 200, account: 'u1' });
-    try {
-      const ws = await h.next();
-      assert.deepEqual(ws.resumes().map((m) => [m.streamId, m.exact]), [[STREAM_A, true]]);
-      await act(async () => { leave(); });
-      const shown = JSON.stringify(useAppStore.getState().chatHistory);
-      assert.ok(ws.sent.some((m) => m.type === 'abort'));
-      await h.v.serverSays({ type: 'stream_resume', content: '옛 답', thinking: '', streamId: STREAM_A, seq: 2, sessionId: 's-a' });
-      assert.equal(JSON.stringify(useAppStore.getState().chatHistory), shown);
-    } finally { await h.cleanup(); }
-  });
-}
-
-test('기다리기를 그만둔 뒤 늦게 끝난 갱신은 이어받기를 되살리지 않는다', async () => {
-  const wait = CLIENT_TIMING.WS_RENEW_WAIT_MS;
-  Object.assign(CLIENT_TIMING, { WS_RENEW_WAIT_MS: 100 });
-  let renewed!: (status: number) => void;
-  const h = await expireWhileStreaming({ refresh: () => new Promise((r) => { renewed = r; }), account: 'u1' });
-  try {
-    await h.asked();
-    const ws = await h.next();
-    renewed(200);
-    await h.v.settle(100);
-    assert.equal(h.v.ws(), ws, '다시 붙지 않는다');
-    assert.equal(ws.resumes().length, 0);
-  } finally { Object.assign(CLIENT_TIMING, { WS_RENEW_WAIT_MS: wait }); await h.cleanup(); }
-});
-
-test('다른 까닭으로 닫힌 1008 은 토큰을 갱신하지 않는다', async () => {
-  const h = await expireWhileStreaming({ refresh: async () => 200, account: 'u1', reason: 'user_mismatch' });
-  try {
-    await h.next();
-    assert.deepEqual(h.calls, []);
-  } finally { await h.cleanup(); }
 });
 
 test('소켓이 먼저 열려 있으면 대화를 연 뒤 바로 resume 을 보낸다', async () => {

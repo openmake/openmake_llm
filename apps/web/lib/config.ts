@@ -60,8 +60,6 @@ export const CLIENT_TIMING = {
   AUTH_SYNC_BUSY_MAX_MS: envNum(process.env.NEXT_PUBLIC_AUTH_SYNC_BUSY_MAX_MS, 15 * 60_000),
   /** 로그인 확인의 답을 이만큼(ms) 기다려도 없으면 우선 손님으로 목록을 채운다 — 늦은 답은 오는 대로 반영한다. 0 이면 끝까지 기다린다 */
   AUTH_SYNC_WAIT_MS: envNumOrOff(process.env.NEXT_PUBLIC_AUTH_SYNC_WAIT_MS, 5000),
-  /** 접속 토큰이 만료돼 닫힌 소켓이 토큰 갱신과 계정 확인을 기다리는 상한(ms) — 넘으면 이어받지 않고 다시 붙는다 */
-  WS_RENEW_WAIT_MS: 10_000,
   /** WebSocket 재연결 backoff 상한(ms) */
   WS_RECONNECT_MAX_MS: envNum(process.env.NEXT_PUBLIC_WS_RECONNECT_MAX_MS, 10_000),
   /** WebSocket 생존 확인 — 마지막 수신 뒤 이만큼 조용하면 앱 ping(ms). half-open 소켓을 onclose 보다 먼저 알아챈다 */
