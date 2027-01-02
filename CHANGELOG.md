@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.243.2](https://github.com/openmake/openmake_llm/compare/v1.243.1...v1.243.2) (2027-01-02)
+
+
+### 🐛 버그 수정
+
+* **mcp:** agentic-flow 가 설치본을 그대로 쓰게 하고 검토 지적을 고친다 ([aa14fc3](https://github.com/openmake/openmake_llm/commit/aa14fc3f0a5ece9794813f9d43ee73d7bd67419b))
+* **mcp:** agentic-flow 설치본 연결과 메모리 상한의 경계 입력을 고친다 ([fb86faa](https://github.com/openmake/openmake_llm/commit/fb86faab89e8e42105d380440d2eca92d0e6069b))
+* **mcp:** 도구가 많은 서버도 모든 도구와 필수 인자가 모델에 보이게 한다 ([18285ab](https://github.com/openmake/openmake_llm/commit/18285abe22cb2d7709745d1d44e620d1a4e6c3e4))
+* **mcp:** 뜻이 확실한 npx 옵션만 있을 때 agentic-flow 서버로 본다 ([6778c6a](https://github.com/openmake/openmake_llm/commit/6778c6aeeccb87e33f011bbe672723aeb1e8d2d5))
+* **mcp:** 설치본 명령은 띄울 때마다 새 임시 폴더에 잇고, npx 의 -p= 표기도 패키지로 읽는다 ([7bd1918](https://github.com/openmake/openmake_llm/commit/7bd19185264c49d975751b71878b2ad1f3640e3c))
+* **mcp:** 설치본 명령은 전용 폴더에 잇고, 상세 조회는 호출과 같은 도구를 가리킨다 ([31bdfd6](https://github.com/openmake/openmake_llm/commit/31bdfd645873fd57165545e3eaefa62658939f12))
+
 ## [1.243.1](https://github.com/openmake/openmake_llm/compare/v1.243.0...v1.243.1) (2027-01-02)
 
 
