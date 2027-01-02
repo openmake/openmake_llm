@@ -9,6 +9,7 @@
  * @module mcp/sandbox-browser
  */
 import { needsPlaywrightBrowser, uvxPackageName } from './sandbox-playwright';
+import { selfNpxMemory } from './sandbox-self-npx';
 
 /** 이미지의 Chrome(/opt/google/chrome)을 실행하는 npx 패키지 */
 const CHROME_NPX_PACKAGES: readonly string[] = ['chrome-devtools-mcp'];
@@ -43,9 +44,9 @@ function launchesBrowser(input: BrowserInput): boolean {
 
 interface ResourceLimits { memory: string; pidsLimit: number }
 
-/** 브라우저 서버의 상한 (No-Hardcoding — env override). 그 밖의 서버는 기본 상한 그대로. */
+/** 브라우저 서버의 상한 (No-Hardcoding — env override). 설치가 큰 서버(sandbox-self-npx)는 메모리만 올리고, 그 밖의 서버는 기본 상한 그대로. */
 export function sandboxResourceLimits(input: BrowserInput, base: ResourceLimits): ResourceLimits {
-    if (!launchesBrowser(input)) return { memory: base.memory, pidsLimit: base.pidsLimit };
+    if (!launchesBrowser(input)) return { memory: selfNpxMemory(input.command, input.args, base.memory) ?? base.memory, pidsLimit: base.pidsLimit };
     return {
         memory: process.env.MCP_SANDBOX_BROWSER_MEMORY || '1536m',
         pidsLimit: Number(process.env.MCP_SANDBOX_BROWSER_PIDS_LIMIT) || 512,

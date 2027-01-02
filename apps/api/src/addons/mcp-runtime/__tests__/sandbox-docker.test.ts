@@ -300,6 +300,12 @@ describe('playwright 브라우저 사전 설치 래핑 (sandbox-playwright)', ()
         expect(needsPlaywrightBrowser({ command: 'npx', args: ['-y', '@playwright/mcp-extra'] })).toBe(false);
     });
 
+    it('-p= 로 준 패키지도 --package 로 읽어 설치한다 — 위치 인자(명령)를 패키지로 보지 않는다', () => {
+        const script = wrapWithPlaywrightInstall('npx', ['-p=some-pkg@2', 'some-bin'], ['chromium']).at(-1)!;
+        expect(script).toContain("'npx' '-y' '--package=some-pkg@2' '--' 'playwright' 'install' 'chromium'");
+        expect(script).toMatch(/exec 'npx' '-p=some-pkg@2' 'some-bin'$/);
+    });
+
     it('env OMK_PLAYWRIGHT_BROWSERS opt-in npx 서버 → 옵션·--package 를 지키고 -y 를 더해 설치', () => {
         const input = {
             command: 'npx',

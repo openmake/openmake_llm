@@ -46,6 +46,9 @@ export { executeToolSecurely } from '../tool-contract/tool-execution-guard';
  */
 export { serverToolNotFoundMessage } from '../prompts/tool-name-notices';
 
+/** 실패 문구의 분류 — 메타 도구(mcp_call)가 인자 탓일 수 있는 실패에만 인자 안내를 붙이도록 이 포트로 받는다. */
+export { classifyToolError } from '../tool-contract/tool-error-classifier';
+
 /** 이름으로 본 MCP 서버의 처지 — on 이 사용자에게 켜져 있음, off 있지만 꺼져 있거나 승인 전, elsewhere 다른 사용자에게만 있음, unknown 아무에게도 없음 */
 export type McpServerNameState = 'on' | 'off' | 'elsewhere' | 'unknown';
 
