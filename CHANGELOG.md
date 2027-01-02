@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.243.5](https://github.com/openmake/openmake_llm/compare/v1.243.4...v1.243.5) (2027-01-02)
+
+
+### 🐛 버그 수정
+
+* **api:** 내부 모델을 바로 부르는 API 가 모델이 조용하면 시한에 끝난다 ([d709e9c](https://github.com/openmake/openmake_llm/commit/d709e9c4eba06d2aeab29be3b4a3e2f55bff7918))
+* **api:** 내부 모델을 바로 부르는 API 가 모델이 조용하면 시한에 끝난다 ([8b3ef63](https://github.com/openmake/openmake_llm/commit/8b3ef634d7129bdcb9804304344024120d8fe648))
+* **chat:** 내부 모델이 답하다 조용해지면 시한에 끝낸다 ([a483d9a](https://github.com/openmake/openmake_llm/commit/a483d9a0ced2e914ac7facf294a8bca93d93cdfa))
+* **chat:** 내부 모델이 답하다 조용해지면 시한에 끝낸다 ([dc1d995](https://github.com/openmake/openmake_llm/commit/dc1d995375a10c5b3ebd9ae3c5058b0676894aca))
+* **discussion:** 멈춘 토론은 다시 부르기와 정리로 넘어가지 않는다 ([e556fbd](https://github.com/openmake/openmake_llm/commit/e556fbd291248578d74437966d6e73cc1f2e30b2))
+* **discussion:** 토론이 조용한 모델을 시한에 끊고 중지를 모델 요청까지 보낸다 ([a35a53b](https://github.com/openmake/openmake_llm/commit/a35a53b25945d771e336746ce13b8233297a4925))
+* **discussion:** 토론이 조용한 모델을 시한에 끊고 중지를 모델 요청까지 보낸다 ([bdcd900](https://github.com/openmake/openmake_llm/commit/bdcd90024116da24b63b1ca8a92d3d81c20229c5))
+
 ## [1.243.4](https://github.com/openmake/openmake_llm/compare/v1.243.3...v1.243.4) (2027-01-02)
 
 
