@@ -31,6 +31,7 @@ import { reserveUserQuota, settleUserQuota, type QuotaReservation } from './user
 import { streamChat, nonStreamChat } from './stream-parser';
 import { isCutAnswer } from './stream-abort';
 import { defaultStallLimits, withStallWatch, type StreamStallLimits } from './stream-stall';
+import { createStreamTally } from './stream-tally';
 import { ProviderError } from '../providers/provider-errors';
 import { createCallLimiter, endedByLimit, noAnswerInTime, withOutputCap } from './call-limits';
 import { deltaParts } from './stream-delta';
@@ -287,6 +288,7 @@ export class LLMClient {
             ...defaultStallLimits({ external: this.config.quotaExempt === true, inputTokens: estimateMessageTokens(effectiveMessages) }), ...advancedOptions.stall,
         };
         const limiter = createCallLimiter({ model: poolDecision.model, signal: advancedOptions?.signal, maxMs: advancedOptions?.maxCallMs, capSent: effectiveOptions?.num_predict !== undefined });
+        const tally = onToken ? createStreamTally({ model: poolDecision.model, requestClass: advancedOptions?.requestClass }) : undefined;
         return withSpan(
             'llm-client',
             'llm.chat',
@@ -296,26 +298,32 @@ export class LLMClient {
                         signal?.addEventListener('abort', limiter.dispose, { once: true }); // 먼저 끝난 까닭 하나만 남긴다
                         return streamChat(
                         this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, signal,
-                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, (delta) => { touch(); limiter.note(deltaParts(delta)); advancedOptions?.onChunk?.(); }, advancedOptions?.onToolCallStart);
+                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, (delta, held) => { touch(); tally?.note(delta, held); limiter.note(deltaParts(delta)); advancedOptions?.onChunk?.(); }, advancedOptions?.onToolCallStart);
                     })
                     : nonStreamChat(this.openai, request, extraBody, limiter.signal)).catch((cause: unknown) => {
                     const err = limiter.end() ? noAnswerInTime(cause) : cause;
                     // 답을 받기 전에 끊은 호출도 답 도중에 끊긴 호출과 같게 적는다. 상류가 번호로 거절했거나 상류에 닿지 못한 것은 끊은 것이 아니다.
-                    if ((advancedOptions?.signal?.aborted || (err instanceof ProviderError && err.code === 'UPSTREAM_TIMEOUT')) && typeof (err as { status?: unknown } | null)?.status !== 'number' && !(err instanceof APIConnectionError)) {
+                    const stopped = (advancedOptions?.signal?.aborted || (err instanceof ProviderError && err.code === 'UPSTREAM_TIMEOUT')) && typeof (err as { status?: unknown } | null)?.status !== 'number' && !(err instanceof APIConnectionError);
+                    tally?.end(stopped ? 'cut' : 'failed');
+                    if (stopped) {
                         recordLlmRequestMetric({
                             ...metricBase(), ttftMs: onToken && firstChunkAt !== null ? firstChunkAt - startedAt : null, totalMs: Date.now() - startedAt, finishReason: 'aborted',
+                            completionTokens: tally?.tokens() || null,
                         });
                     }
                     throw err;
                 });
                 const end = limiter.end();
                 const result = end && isCutAnswer(received) ? endedByLimit(received, end, limiter.tokens()) : received;
+                const cut = isCutAnswer(received);
+                tally?.end(cut ? 'cut' : 'complete');
                 recordLlmRequestMetric({
                     ...metricBase(),
                     ttftMs: onToken && firstChunkAt !== null ? firstChunkAt - startedAt : null,
                     totalMs: Date.now() - startedAt,
                     promptTokens: result.metrics?.prompt_tokens ?? null,
-                    completionTokens: result.metrics?.completion_tokens ?? result.metrics?.estimated_output_tokens ?? null,
+                    // 끊긴 호출에는 상류의 사용량이 없다 — 받은 글로 어림한다
+                    completionTokens: result.metrics?.completion_tokens ?? result.metrics?.estimated_output_tokens ?? ((cut && tally?.tokens()) || null),
                     // 다 오기 전에 끊긴 답은 모델이 끝낸 것과 구별한다
                     finishReason: isCutAnswer(result) ? 'aborted' : result.metrics?.ended_by ?? result.metrics?.finish_reason ?? null,
                 });

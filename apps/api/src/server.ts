@@ -34,12 +34,13 @@ import { ClusterManager, getClusterManager } from './cluster/manager';
 import { getConversationDB } from './data/conversation-db';
 import { setActiveConnectionsGetter as setMetricsConnections } from './routes/metrics.routes';
 import { WebSocketHandler } from './sockets/handler';
+import { getInFlightStreamRegistry } from './sockets/ws-stream-registry';
 import { getAnalyticsSystem } from './monitoring/analytics';
 import { setupSecurity, setupStaticFiles, setupParsersAndLimiting, setupErrorHandling } from './middlewares/setup';
 import { setupApiRoutes } from './routes/setup';
 import { getConfig } from './config';
 import { isProductionEnv } from './config/secure-defaults';
-import { HTTP_SERVER_TIMEOUTS, WS_LIMITS } from './config/timeouts';
+import { HTTP_SERVER_TIMEOUTS, WEBSOCKET_TIMEOUTS, WS_LIMITS } from './config/timeouts';
 import { validateModels } from './config/model-roles';
 import { probeLocalModelAvailability } from './config/local-models';
 import { startAllSchedulers } from './schedulers';
@@ -345,14 +346,16 @@ export class DashboardServer {
 
     /**
      * 서버를 정상 종료합니다.
-     * 새 연결 수신을 멈추고 열린 HTTP·WebSocket 연결을 정리한 뒤(유예 후 강제 종료) 클러스터를 중지합니다.
+     * 만들던 채팅 답을 멈춰 받은 데까지 저장하고, 새 연결 수신을 멈추고 열린 HTTP·WebSocket 연결을 정리한 뒤(유예 후 강제 종료) 클러스터를 중지합니다.
      * 진행 중 요청이 노드를 쓸 수 있어 클러스터는 연결이 다 닫힌 뒤에 중지합니다.
      *
      * @returns HTTP 서버가 완전히 닫히면 resolve (reject 하지 않음)
      */
     async stop(): Promise<void> {
-        this.wsHandler.stopHeartbeat();
+        // 접수를 먼저 막는다(stopAll). 계정 폐기 구독은 연결이 다 닫힐 때까지 둔다.
+        await getInFlightStreamRegistry().stopAll(WEBSOCKET_TIMEOUTS.STREAM_STOP_WAIT_MS);
         await closeServerConnections(this.server, this.wss);
+        this.wsHandler.stopHeartbeat();
         this.cluster.stop();
     }
 

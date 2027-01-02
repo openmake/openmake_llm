@@ -53,6 +53,7 @@ import { replyToAppPing } from './ws-app-ping';
 import { handleRequestAgents } from './ws-agents-handler';
 import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
 import { handleBridgeMessage, closeExpiredBridge } from './ws-bridge-handler';
+import { defersExpiry, refuseExpired, refuseWhileExpired } from './ws-token-expiry';
 import { allowApiKeyMessage, connectionHasScope } from './ws-api-key-gate';
 import { API_KEY_ACCESS } from '../config/api-key-scopes';
 import { withSpan } from '../observability/otel';
@@ -165,6 +166,7 @@ export class WebSocketHandler {
 
             // WebSocket 연결 인증
             const auth = await authenticateWebSocket(req, log);
+            if (this.refuseWhenStopping(ws)) { early.discard(); return; }
 
             const extWs = ws as ExtendedWebSocket;
             const clientIp = this.guard.getClientIp(req);
@@ -272,7 +274,7 @@ export class WebSocketHandler {
                 const wsRequestId = crypto.randomUUID();
                 await runWithRequestContext({ requestId: wsRequestId }, async () => {
                     try {
-                        if (!this.validateSessionOnMessage(ws)) {
+                        if (this.refuseWhenStopping(ws) || !this.validateSessionOnMessage(ws)) {
                             return;
                         }
 
@@ -309,6 +311,8 @@ export class WebSocketHandler {
                             ws.send(connectionErrorFrame(extWs._noticeLanguage, 'messageRateLimited'));
                             return;
                         }
+
+                        if (this.isTokenExpired(extWs) && refuseWhileExpired(ws, msg.type)) return; // 답을 만드는 중이라 닫기를 미룬 연결
 
                         await this.handleMessage(ws, msg);
                     } catch (e: unknown) {
@@ -361,7 +365,7 @@ export class WebSocketHandler {
 
             switch (typedMsg.type) {
                 case 'refresh':
-                    await this.handleRefresh(ws, typedMsg);
+                    if (!await this.handleRefresh(ws, typedMsg)) break;
                     ws.send(JSON.stringify({
                         type: 'update',
                         data: buildUpdatePayload(this.cluster, (ws as ExtendedWebSocket)._authenticatedUserRole)
@@ -390,13 +394,15 @@ export class WebSocketHandler {
         });
     }
 
-    private async handleRefresh(ws: WebSocket, msg: WSMessage): Promise<void> {
+    private async handleRefresh(ws: WebSocket, msg: WSMessage): Promise<boolean> {
         const extWs = ws as ExtendedWebSocket;
         // 클라이언트가 새 access token을 전송하여 WebSocket 세션 인증 갱신
         // 주의: 이것은 HTTP refresh token 흐름과 별개 — access token만 허용됨
         const newAccessToken = typeof msg.authToken === 'string' ? msg.authToken : null;
         if (!newAccessToken) {
-            return;
+            if (!this.isTokenExpired(extWs)) return true;
+            refuseExpired(ws);
+            return false;
         }
 
         const refreshed = await refreshWebSocketAuthentication(newAccessToken, log);
@@ -404,14 +410,14 @@ export class WebSocketHandler {
             ws.send(connectionErrorFrame(extWs._noticeLanguage, 'authRefreshFailed'));
             this.unregisterConnection(ws);
             ws.close(1008, 'refresh_auth_failed');
-            return;
+            return false;
         }
 
         if (extWs._authenticatedUserId && extWs._authenticatedUserId !== refreshed.userId) {
             ws.send(connectionErrorFrame(extWs._noticeLanguage, 'refreshUserMismatch'));
             this.unregisterConnection(ws);
             ws.close(1008, 'user_mismatch');
-            return;
+            return false;
         }
 
         extWs._authenticatedUserId = refreshed.userId;
@@ -422,6 +428,7 @@ export class WebSocketHandler {
         extWs._authTokenFingerprint = refreshed.tokenFingerprint;
         extWs._authMethod = refreshed.authMethod;
         this.touchActivity(extWs);
+        return true;
     }
 
     /**
@@ -446,13 +453,13 @@ export class WebSocketHandler {
     private startHeartbeat(): void {
         this.heartbeatInterval = setInterval(() => {
             // 🔒 Phase 3: 순회 중 삭제 방지 — 먼저 좀비 연결을 수집 후 일괄 처리
-            const deadConnections = sweepHeartbeat(this.clients, (w: ExtendedWebSocket) => this.isTokenExpired(w));
+            const deadConnections = sweepHeartbeat(this.clients, (w: ExtendedWebSocket) => this.isTokenExpired(w) && !defersExpiry(w));
 
             // 수집된 좀비 연결 일괄 종료 (Set 순회 완료 후)
             for (const { ws, reason } of deadConnections) {
                 const extWs = ws as ExtendedWebSocket;
                 log.info(reason === 'token_expired'
-                    ? `[WS] 인증 토큰 만료 → 연결 종료: userId=${extWs._authenticatedUserId || 'anonymous'}`
+                    ? '[WS] 인증 토큰 만료 → 연결 종료'
                     : `[WS] 하트비트 미응답 → 연결 종료: userId=${extWs._authenticatedUserId || 'anonymous'}`);
                 // 진행 중 생성은 detach(유예 후 abort) — 이어받기 대상이 아니면 즉시 중단
                 if (!getInFlightStreamRegistry().detach(extWs) && extWs._abortController) {
@@ -496,6 +503,7 @@ export class WebSocketHandler {
         const extWs = ws as ExtendedWebSocket;
 
         if (this.isTokenExpired(extWs)) {
+            if (defersExpiry(extWs)) return true;
             ws.send(connectionErrorFrame(extWs._noticeLanguage, 'tokenExpired'));
             this.unregisterConnection(ws);
             ws.close(1008, 'token_expired');
@@ -517,8 +525,15 @@ export class WebSocketHandler {
         return true;
     }
 
+    /** 서버가 꺼지는 중이면 연결을 닫고 true — 만들던 답은 이 연결이 닫혀도 멈춰 저장된다 */
+    private refuseWhenStopping(ws: WebSocket): boolean {
+        if (!getInFlightStreamRegistry().stopping) return false;
+        ws.close(1001, 'server_shutdown');
+        return true;
+    }
+
     /**
-     * 하트비트 및 정리 타이머 중지 (서버 종료 시 호출)
+     * 하트비트·정리 타이머와 계정 폐기 구독을 멈춘다 — 연결을 다 정리한 뒤에 부른다
      */
     public stopHeartbeat(): void {
         if (this.heartbeatInterval) {
@@ -545,12 +560,17 @@ export class WebSocketHandler {
      * @param data - 전송할 JSON 직렬화 가능 데이터
      */
     public broadcast(data: Record<string, unknown>): void {
-        broadcastWithBackpressure(this.clients, this.slowClientCounters, data);
+        broadcastWithBackpressure(this.unexpired(this.clients as Set<ExtendedWebSocket>), this.slowClientCounters, data);
+    }
+
+    /** 알림을 받을 연결 — 토큰이 만료됐으면(답을 만드는 중이라 닫기를 미룬 것도) 뺀다. 만들던 답은 그 연결로 바로 보내므로 여기를 지나지 않는다 */
+    private unexpired(connections: Iterable<ExtendedWebSocket>): ExtendedWebSocket[] {
+        return [...connections].filter((c) => !this.isTokenExpired(c));
     }
 
     /** 관리자 연결에만 backpressure 정책으로 전송한다(인증 보강, 2026-11-08 점검). */
     private broadcastToAdmins(data: Record<string, unknown>): void {
-        sendToConnections(selectAdminConnections(this.clients as Set<ExtendedWebSocket>), data, this.slowClientCounters);
+        sendToConnections(selectAdminConnections(this.unexpired(this.clients as Set<ExtendedWebSocket>)), data, this.slowClientCounters);
     }
 
     /**
@@ -570,7 +590,7 @@ export class WebSocketHandler {
      */
     public sendToUser(userId: string, data: Record<string, unknown>): void {
         if (!userId) return;
-        const connections = [...this.guard.getUserConnections(userId)].filter((c) => connectionHasScope(c, API_KEY_ACCESS.agentTasks));
+        const connections = this.unexpired(this.guard.getUserConnections(userId) as Set<ExtendedWebSocket>).filter((c) => connectionHasScope(c, API_KEY_ACCESS.agentTasks));
         if (connections.length === 0) return;
         sendToConnections(connections, data, this.slowClientCounters);
     }

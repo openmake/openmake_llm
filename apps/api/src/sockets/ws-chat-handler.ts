@@ -117,9 +117,10 @@ export async function handleChatMessage(
 
     // 중단 컨트롤러 생성 + 이어받기 레지스트리 등록 — 소켓이 끊겨도 생성은 계속되고(유예),
     // 이후 모든 클라이언트 이벤트는 out() 을 거쳐 attached 소켓으로 가거나 detach 버퍼에 쌓인다.
+    const streamRegistry = getInFlightStreamRegistry();
+    if (streamRegistry.stopping) return; // 준비하는 동안 서버가 꺼지기 시작했다 — 곧 연결이 닫힌다
     const abortController = new AbortController();
     extWs._abortController = abortController;
-    const streamRegistry = getInFlightStreamRegistry();
     const streamKey = resolveStreamKey(extWs, anonSessionId, msg.lane);
     const streamEntry = streamKey ? streamRegistry.open(streamKey, extWs, abortController, msg.streamId) : null; // 클라이언트 streamId(비교 레인) — 형식이 틀리면 서버 발급
     // 위 await 사이에 소켓이 닫혔으면 close 핸들러가 detach 할 엔트리가 없었다 — 지금 detach 해 유예 규약(재연결 시 이어받기, 만료 시 중단)에 태운다
