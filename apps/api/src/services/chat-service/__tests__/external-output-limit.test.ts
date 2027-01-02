@@ -21,6 +21,7 @@ import { streamFromExternalProvider } from '../external-fallback';
 import { OpenAICompatProvider } from '../../../providers/openai-compat-provider';
 import type { ResolvedProvider } from '../../../providers/provider-router';
 import { startLlmFixture, sseChunk, type FixtureReply, type LlmFixture } from '../../../__tests__/utils/llm-fixture-server';
+import { extractedArtifactInfos } from '../../../llm/artifact-parser';
 import { MODEL_CALL_LIMITS } from '../../../config/runtime-limits-model-call';
 import { resetProviderRejectionsForTest } from '../../../llm/execution-policy';
 import { resetToolEvidenceForTest } from '../../external-tool-evidence';
@@ -107,6 +108,21 @@ it('다 쓴 호출은 길이로 끝났어도 실행한다', async () => {
     const out = await run().out;
     expect(executeTool).toHaveBeenCalledTimes(1);
     expect(out).toBe('찾은 답');
+});
+
+it.each([
+    ['산출물', '<artifact id="a" kind="code" lang="python" title="t">\nprint(1)', '\n</artifact>\n\n답이 길이'],
+    ['코드 블록', '이렇게 씁니다.\n```python\nprint(1)', '\n```\n\n답이 길이'],
+    ['긴 울타리의 코드 블록', '````md\n```\n안쪽\n```', '\n````\n\n답이 길이'],
+    ['닫힌 코드 블록', '```\n하나\n```\n끝', '끝\n\n답이 길이'],
+])('쓰다 만 블록은 닫고 알린다: %s', async (_name, body, tail) => {
+    externalReply = () => reply(content(body), length);
+    const r = run();
+    const out = await r.out;
+    expect(out).toContain(tail);
+    expect(out?.startsWith(body)).toBe(true);
+    expect(r.shown()).toBe(out);
+    expect(extractedArtifactInfos(out ?? '')).toHaveLength(body.startsWith('<artifact') ? 1 : 0);
 });
 
 it('우리가 시간으로 끝낸 답은 시간이라고 알린다', async () => {

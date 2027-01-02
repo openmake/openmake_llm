@@ -61,7 +61,8 @@ const rows = (): string[] => metric.mock.calls.map(([row]) => (row as { finishRe
 
 describe.each([
     ['본문', ROLE, (i: number) => sse({ content: `글 ${i} ` }), /^글 0 글 1 /],
-    ['추론', ROLE, (i: number) => sse({ reasoning_content: `생각 ${i} ` }), /^$/],
+    // 본문 없이 추론만 온 답을 본문으로 쓸지는 파서의 복구 규칙이 정한다 — 여기서는 끝나는 것만 본다
+    ['추론', ROLE, (i: number) => sse({ reasoning_content: `생각 ${i} ` }), /^(생각 0 |$)/],
     ['도구 인자', ROLE + TEXT + toolArgs('{"a":"', true), (i: number) => toolArgs(`글 ${i} `), /^하나 둘 셋$/],
     ['글로 새어 나온 도구 호출', ROLE + TEXT + sse({ content: '<tool_call>\n<function=t>' }), (i: number) => sse({ content: `글 ${i} ` }), /^하나 둘 셋$/],
 ] as const)('%s이 끝없이 오면', (_name, first, more, text) => {

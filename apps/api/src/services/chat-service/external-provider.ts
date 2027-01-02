@@ -24,7 +24,6 @@ import { buildExternalMessages } from './external-messages';
 import { withHistoryArtifacts } from './history-artifacts';
 import { buildChatProvenance, CHAT_EMPTY_ANSWER_CODE, chatErrorCodeOf, classifyChatOutcome, recordChatRequestFireAndForget } from './chat-request-recorder';
 import { getEmptyAnswerNotice } from '../../prompts/chat-empty-answer';
-import { getOutputLimitNotice } from '../../prompts/chat-output-limit';
 import { captureReplay } from '../../observability/replay-capture';
 import { createToolBatchState, noteSearchResultUrls, resolveToolCallNames, runToolCallBatch } from './external-tool-batch';
 import { carriedToolMessages, noteToolTurn } from './fallback-tool-ledger';
@@ -43,7 +42,7 @@ import { appendDeterministicBlocks } from './external-deterministic-append';
 import { DelegationNotMadeError } from './confirmed-delegation';
 import { delegatedResult } from './delegated-turn';
 import { createThinkingCap } from './thinking-cap';
-import { dropUnfinishedCalls, limitEndOf } from './output-limit';
+import { dropUnfinishedCalls, limitEndOf, limitEnding } from './output-limit';
 import type { CallEnd } from '../../llm/call-limits';
 import { toolRouteOf } from '../../llm/external-tool-policy';
 import { withoutAnsweredChoices } from './install-intent';
@@ -514,9 +513,9 @@ export async function runExternalStream(
 
         // 길이로 끝난 답이면 왜 끝났는지 답 끝에 알린다
         if (endedBy) {
-            const notice = `${result.content?.trim() ? '\n\n' : ''}${getOutputLimitNotice(endedBy, ctx.resolvedLanguage || req.userLanguagePreference)}`;
-            onToken(notice, undefined);
-            result = { ...result, content: `${result.content ?? ''}${notice}` };
+            const ending = limitEnding(result.content ?? '', endedBy, ctx.resolvedLanguage || req.userLanguagePreference);
+            if (ending) onToken(ending, undefined);
+            result = { ...result, content: `${result.content ?? ''}${ending}` };
         }
         // D. 본문 없이 끝난 턴(하네스 C3): 위 B 의 재요청도 본문 없이(추론만 또는 아무것도 없이) 끝났으면 추론을 답변으로 올리지 않는다
         // (CLAUDE.md "추론만 나온 턴" — 종전 최후 수단은 깨진 추론이 답변으로 저장됐다). 붙일 결정적 답(미디어·통합 블록·산출물·도구 답변)도

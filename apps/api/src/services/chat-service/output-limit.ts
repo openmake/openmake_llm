@@ -5,6 +5,9 @@
  */
 import type { ChatStreamResult } from '../../providers/i-provider';
 import type { CallEnd } from '../../llm/call-limits';
+import { extractedArtifactInfos, openedArtifactInfos, stripArtifactMarkup } from '../../llm/artifact-parser';
+import { FALLBACK_REASONING_ONLY_NOTICE } from '../../llm/reasoning-only-recovery';
+import { getOutputLimitNotice } from '../../prompts/chat-output-limit';
 
 /** PURE: 이 호출이 길이로 끝났으면 그 까닭 */
 export function limitEndOf(result: ChatStreamResult): CallEnd | null {
@@ -20,4 +23,23 @@ export function dropUnfinishedCalls(result: ChatStreamResult): ChatStreamResult 
     const empty = (args: unknown): boolean => !args || (typeof args === 'object' && Object.keys(args).length === 0);
     const kept = calls.filter((c, i) => !c.argumentsInvalid && !(i === calls.length - 1 && empty(c.args)));
     return kept.length === calls.length ? result : { ...result, toolCalls: kept, ...(kept.length === 0 && { finishReason: 'length' as const }) };
+}
+
+/** PURE: 쓰다 만 산출물이나 코드 블록을 닫는 글 — 닫지 않으면 뒤에 붙는 안내가 그 안으로 들어가고, 산출물은 저장되지 않는다 */
+function closingOf(content: string): string {
+    if (openedArtifactInfos(content).length > extractedArtifactInfos(content).length) return '\n</artifact>';
+    let open = '';
+    for (const line of stripArtifactMarkup(content).content.split('\n')) {
+        const [, marker, rest] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+        if (!marker) continue;
+        if (!open) open = marker;
+        else if (marker.startsWith(open) && !rest.trim()) open = '';
+    }
+    return open && `\n${open}`;
+}
+
+/** PURE: 길이로 끝난 답 뒤에 붙일 글 — 쓰다 만 블록을 닫고 까닭을 알린다. 파서가 이미 알렸으면 비어 있다 */
+export function limitEnding(content: string, end: CallEnd, langCode: string | undefined): string {
+    if (content.endsWith(FALLBACK_REASONING_ONLY_NOTICE)) return '';
+    return `${closingOf(content)}${content.trim() ? '\n\n' : ''}${getOutputLimitNotice(end, langCode)}`;
 }
