@@ -16,6 +16,9 @@ import { takeMessageSources } from './message-sources';
 import { takeMessageSearchCount } from './message-search-count';
 import { logGroundingShadow } from '../services/decision/grounding-gate';
 import { getConversationDB } from '../data/conversation-db';
+import { takeMessageKey } from '../data/conversation-messages';
+import { issuedCallsKey, type ToolConversation } from './tool-conversation';
+import type { OpenAIToolCall } from './request-handler-types';
 import { adoptFirstMessageTitle, DEFAULT_SESSION_TITLE } from '../data/conversation-sessions';
 import { SESSION_TITLE_FROM_MESSAGE_CHARS } from '../config/service-limits';
 import { recordAuditLog } from '../data/conversation-audit';
@@ -144,6 +147,40 @@ export async function saveUserMessage(
     }
 }
 
+/** 이 세션에서 서버가 내준 도구 호출의 열쇠를 쓴다. 한 번 쓰면 없어진다. 확인하지 못하면 없는 것으로 본다 */
+async function takeIssuedCalls(sessionId: string, key: string): Promise<boolean> {
+    return takeMessageKey(sessionId, 'assistant', key).catch((e) => {
+        log.warn(`내준 도구 호출의 확인 실패: ${e instanceof Error ? e.message : String(e)}`);
+        return false;
+    });
+}
+
+/**
+ * 도구 대화의 질문 저장.
+ *
+ * 저장과 감사 기록을 건너뛰는 것은 이 질문에 답하며 서버가 내준 도구 호출의 결과를 가져온 요청뿐이다(내준 호출 하나에 한 번).
+ * 나머지는 모두 새 질문이다 — 요청마다 본문 한 줄과 감사 기록 한 줄이 짝으로 남는다. 사용자 글이 없는 대화는 감사 기록만 남긴다.
+ */
+export async function saveToolConversationQuestion(q: {
+    sessionId: string; userId: string; message: string; model?: string; persistContent: boolean;
+    toolConversation: Pick<ToolConversation, 'questionKey' | 'answeredCallsKey'>; images?: readonly string[];
+}): Promise<void> {
+    const { questionKey, answeredCallsKey } = q.toolConversation;
+    if (questionKey === null) return saveUserMessage(q.sessionId, q.userId, '', q.model, false);
+    if (q.persistContent && answeredCallsKey && await takeIssuedCalls(q.sessionId, answeredCallsKey)) return;
+    await saveUserMessage(q.sessionId, q.userId, q.message, q.model, q.persistContent, undefined, { images: q.images });
+}
+
+/** 도구 대화의 답 저장. 도구를 불렀으면 그 호출의 열쇠를 행에 적어, 결과를 가져온 요청을 알아본다 */
+export async function saveToolConversationAnswer(a: {
+    sessionId: string; userId: string; response: string; model?: string; responseTime: number; persistContent: boolean;
+    questionKey: string | null; calls?: ReadonlyArray<OpenAIToolCall>;
+}): Promise<void> {
+    const key = a.persistContent && a.questionKey !== null && a.calls?.length ? issuedCallsKey(a.questionKey, a.calls) : undefined;
+    // id 를 차례마다 처음부터 매기는 상류는 같은 열쇠를 다시 낸다. 쓰지 않은 옛것에서 열쇠를 떼는 것과 저장이 한 묶음이라 이 답도 늘 새 행이 된다
+    await saveAssistantMessage(a.sessionId, a.userId, a.response, a.model, a.responseTime, a.persistContent, undefined, key ? { clientMessageId: key, replacesMessageKey: true } : undefined);
+}
+
 /**
  * AI 응답을 DB에 저장합니다.
  *
@@ -167,9 +204,10 @@ export async function saveAssistantMessage(
      * 자가개선(F2) 귀속용 메타.
      * - agentId: 이 응답을 담당한 에이전트 (없으면 미기록)
      * - clientMessageId: 클라이언트에 발급한 message id — 피드백 신호를 이 행에 되짚는 조인 키
+     * - replacesMessageKey: 같은 clientMessageId 의 앞 행이 있으면 그 행에서 떼고 이 행을 새로 남긴다(기본은 앞 행을 두고 저장하지 않는다)
      * - interruptedAt: 중단된 답이면 중단된 때(chat/interrupted-answer) — "중단됨" 상태로 저장한다
      */
-    attribution?: { agentId?: string; clientMessageId?: string; interruptedAt?: Date },
+    attribution?: { agentId?: string; clientMessageId?: string; interruptedAt?: Date; replacesMessageKey?: boolean },
 ): Promise<string | null> {
     // 1. 감사 로그 — 항상
     await recordAuditLog({
@@ -196,6 +234,7 @@ export async function saveAssistantMessage(
             ...(thinking ? { thinking } : {}),
             ...(attribution?.agentId ? { agentId: attribution.agentId } : {}),
             ...(attribution?.clientMessageId ? { clientMessageId: attribution.clientMessageId } : {}),
+            ...(attribution?.replacesMessageKey ? { replacesMessageKey: true } : {}),
             ...(sources ? { sources } : {}),
             ...(searchCount ? { searchCount } : {}),
             ...(attribution?.interruptedAt ? { interruptedAt: attribution.interruptedAt } : {}),

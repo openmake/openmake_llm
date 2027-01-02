@@ -1,6 +1,6 @@
 /**
  * ============================================================
- * §10 외부 Tool Calling 경로 — `tools` 파라미터가 제공된 요청
+ * §10 외부 Tool Calling 경로 — `tools` 가 있거나 도구 결과가 든 대화
  * ============================================================
  *
  * OpenAI 호환 클라이언트(CLI 등)가 도구 목록을 직접 넘기는 경로. ChatService 파이프라인
@@ -20,7 +20,7 @@ import { getPool } from '../data/models/unified-database';
 import { getProviderCatalogEntry } from '../config/external-providers';
 import { servedModelLabel } from '../services/chat-service/provider-gate';
 import { processExternalToolCalling } from './external-tool-calling';
-import { saveAssistantMessage } from './request-persistence';
+import { saveToolConversationAnswer } from './request-persistence';
 import type { IProvider } from '../providers/i-provider';
 import type { ChatUserContext, ChatResult } from './request-handler-types';
 import type { ExecutionPlan } from './profile-resolver';
@@ -32,8 +32,9 @@ type ToolCallingCallParams = Parameters<typeof processExternalToolCalling>[0];
 interface ToolCallingPathParams {
     message: string;
     history?: ToolCallingCallParams['history'];
+    toolConversation?: ToolCallingCallParams['toolConversation'];
     images?: string[];
-    tools: ToolCallingCallParams['tools'];
+    tools?: ToolCallingCallParams['tools'];
     tool_choice?: ToolCallingCallParams['tool_choice'];
     /** 요청 모델 ID — 'chatgpt:gpt-5.5' 처럼 provider prefix 가 붙을 수 있다. */
     model?: string;
@@ -90,6 +91,7 @@ export async function handleToolCallingPath(p: ToolCallingPathParams): Promise<C
     const result = await processExternalToolCalling({
         message: p.message,
         history: p.history,
+        ...(p.toolConversation && { toolConversation: p.toolConversation }),
         images: p.images,
         tools: p.tools,
         tool_choice: p.tool_choice,
@@ -105,14 +107,10 @@ export async function handleToolCallingPath(p: ToolCallingPathParams): Promise<C
     const responseTime = Date.now() - p.startTime;
 
     // AI 응답 저장 (tool_calls 인 경우에도 히스토리에 기록)
-    await saveAssistantMessage(
-        p.sessionId,
-        p.auditUserId,
-        result.response,
-        servedModel,
-        responseTime,
-        p.persistContent,
-    );
+    await saveToolConversationAnswer({
+        sessionId: p.sessionId, userId: p.auditUserId, response: result.response, model: servedModel, responseTime, persistContent: p.persistContent,
+        questionKey: p.toolConversation?.questionKey ?? null, calls: result.tool_calls,
+    });
 
     return {
         response: result.response,
@@ -122,5 +120,6 @@ export async function handleToolCallingPath(p: ToolCallingPathParams): Promise<C
         responseTime,
         tool_calls: result.tool_calls,
         finish_reason: result.finish_reason,
+        ...(result.usage && { usage: result.usage }),
     };
 }
