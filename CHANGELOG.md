@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.246.0](https://github.com/openmake/openmake_llm/compare/v1.245.0...v1.246.0) (2027-01-02)
+
+
+### ✨ 기능
+
+* **ops:** 올리기 전 백업을 최근 5개만 남긴다 ([cea607f](https://github.com/openmake/openmake_llm/commit/cea607f7ea4d297ced2ddfa078fccd39a4c698a2))
+* **ops:** 올리기 전 백업을 최근 5개만 남긴다 ([e5f2bd6](https://github.com/openmake/openmake_llm/commit/e5f2bd6eadd6147a42ca758d305794ddddd7d5f2))
+
+
+### 🐛 버그 수정
+
+* **ops:** 밖으로 옮긴 백업 폴더는 정리할 때도 기간만 쓰고, 제어 문자가 든 폴더는 받지 않는다 ([e28690e](https://github.com/openmake/openmake_llm/commit/e28690e25b6f0353d705a74169f3981f7902e093))
+* **ops:** 상대 경로의 백업 폴더를 CDPATH 와 상관없이 설치 폴더에서 푼다 ([aafda60](https://github.com/openmake/openmake_llm/commit/aafda60319234b5258c37f223d24e1e8a930ce2a))
+* **ops:** 올리기 전 백업을 파일 이름으로 구분하고 정리를 모두 올리기 뒤로 옮긴다 ([e2f2f01](https://github.com/openmake/openmake_llm/commit/e2f2f01d1b29dbfe1e9271046691596bd2047f51))
+
 ## [1.245.0](https://github.com/openmake/openmake_llm/compare/v1.244.0...v1.245.0) (2027-01-02)
 
 
