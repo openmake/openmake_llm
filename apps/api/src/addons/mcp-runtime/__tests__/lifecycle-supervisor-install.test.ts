@@ -159,15 +159,17 @@ describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', 
         });
 
         it('다른 서버는 그대로 띄우되, 설치는 남은 것이 없어진 뒤에만 한다', async () => {
-            const t = stuck({ a: [broken, 'ok'], b: ['ok'], c: [broken, 'ok', 'ok'] });
+            const t = stuck({ a: [broken, 'ok'], b: ['ok'], c: [broken, broken, 'ok', 'ok'] });
             await spawn(t);
             await expect(t.sv.spawnUserServer('u-1', 'b')).resolves.toBeDefined();
             expect(t.removed()).toHaveLength(1);
             await expect(spawn(t, 'c')).resolves.toMatch(MCP_INSTALL_LEFTOVER_MESSAGE);
             expect(t.log).not.toContain('띄움 c(설치)');
             t.docker.down = false;
-            t.clientFactory.mockClear();
+            const before = t.log.length;
             await spawn(t, 'c');
+            // 이번에는 남은 것을 없앤 뒤 설치까지 마치고 원래 상한으로 띄운다
+            expect(t.log.slice(before)).toEqual(['띄움 c', '닫음 c', '치움 c', '없앰 a(설치)', '띄움 c(설치)', '연결 c(설치)', '닫음 c(설치)', '없앰 c(설치)', '띄움 c', '연결 c']);
             expect([t.userPool.has('u-1', 'b'), t.userPool.has('u-1', 'c')]).toEqual([true, true]);
         });
 
@@ -200,6 +202,35 @@ describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', 
             const after = t.removed().length;
             await new Promise((r) => setTimeout(r, 40));
             expect(t.removed()).toHaveLength(after);
+        });
+
+        it.each([
+            ['없앴으면 그 한 번으로 끝난다', true, 2],
+            ['못 없앴으면 종료하며 한 번만 더 해 본다', false, 3],
+        ])('다시 없애 보는 동안 다음 시작과 종료가 겹쳐도 함께 기다린다 — %s', async (_name, works, total) => {
+            setRetry(5);
+            let running = 0, most = 0, finish: () => void = () => undefined;
+            const calls: string[] = [];
+            const t = setup({ a: [broken, 'ok'] }, { remove: async (name) => {
+                calls.push(name);
+                most = Math.max(most, ++running);
+                // 두 번째가 재시도 타이머가 부른 것이다 — 끝나기 전에 다른 것들이 겹치게 붙잡아 둔다
+                if (calls.length === 2) await new Promise<void>((r) => { finish = r; });
+                running -= 1;
+                if (calls.length !== 2 || !works) throw new Error('남음');
+            } });
+            await spawn(t);
+            await until(() => calls.length === 2);
+            const next = spawn(t);
+            await new Promise((r) => setTimeout(r, 20));
+            const down = t.sv.shutdownAll();
+            await new Promise((r) => setTimeout(r, 20));
+            expect(calls).toHaveLength(2);
+            finish();
+            await Promise.all([next, down]);
+            await new Promise((r) => setTimeout(r, 40));
+            expect([calls, most]).toEqual([Array(total).fill('a(설치)'), 1]);
+            expect(t.clientFactory).toHaveBeenCalledTimes(2);
         });
     });
 
