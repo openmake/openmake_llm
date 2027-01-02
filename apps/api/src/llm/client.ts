@@ -30,11 +30,13 @@ import { classifyLlmError, recordLlmRequestMetric, type LlmRequestClass } from '
 import { reserveUserQuota, settleUserQuota, type QuotaReservation } from './user-quota';
 import { streamChat, nonStreamChat } from './stream-parser';
 import { isCutAnswer } from './stream-abort';
+import { defaultStallLimits, withStallWatch, type StreamStallLimits } from './stream-stall';
+import { ProviderError } from '../providers/provider-errors';
 import { buildExtraBody } from './reasoning-adapter';
 import { buildSchedulingFields, mergeExtraBody } from './scheduling-fields';
 import { applyLocalSamplingPreset } from './sampling-preset';
 import { applyLocalToolStrict } from './tool-strict';
-import { selectModelByCapacityExact, estimateTokens } from './model-pool';
+import { selectModelByCapacityExact, estimateMessageTokens, estimateTokens } from './model-pool';
 import { QUOTA_RESERVE } from '../config/runtime-limits';
 import { MODEL_POOL_CONFIG } from '../config/model-pool';
 import { throttleExternalClient } from './external-throttle';
@@ -155,6 +157,8 @@ export class LLMClient {
              * fast-fail 타이머 취소용. tool-call-only 응답에서도 발화한다.
              */
             onActivity?: () => void;
+            /** 조용하면 끊는 감시 (streaming 한정) — 주면 켜고, 적지 않은 시한은 기본값을 쓴다. 끊으면 ProviderError(UPSTREAM_TIMEOUT). */
+            stall?: Partial<StreamStallLimits>;
             /** SSE 청크를 받을 때마다 호출 (streaming 한정) — 호출자의 무응답(청크 간격) 감시용. */
             onChunk?: () => void;
             /** 첫 도구 호출 조각이 왔을 때 1회 호출 (streaming 한정). */
@@ -270,16 +274,20 @@ export class LLMClient {
             }),
         );
 
+        const stall = advancedOptions?.stall && {
+            ...defaultStallLimits({ external: this.config.quotaExempt === true, inputTokens: estimateMessageTokens(effectiveMessages) }), ...advancedOptions.stall,
+        };
         return withSpan(
             'llm-client',
             'llm.chat',
             async (span) => {
                 const result = await (onToken
-                    ? streamChat(this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, advancedOptions?.signal,
-                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, advancedOptions?.onChunk, advancedOptions?.onToolCallStart)
+                    ? withStallWatch(stall, { model: poolDecision.model, signal: advancedOptions?.signal }, (signal, touch) => streamChat(
+                        this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, signal,
+                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, () => { touch(); advancedOptions?.onChunk?.(); }, advancedOptions?.onToolCallStart))
                     : nonStreamChat(this.openai, request, extraBody, advancedOptions?.signal)).catch((err: unknown) => {
                     // 답을 받기 전에 끊은 호출도 답 도중에 끊긴 호출과 같게 적는다. 상류가 번호로 거절했거나 상류에 닿지 못한 것은 끊은 것이 아니다.
-                    if (advancedOptions?.signal?.aborted && typeof (err as { status?: unknown } | null)?.status !== 'number' && !(err instanceof APIConnectionError)) {
+                    if ((advancedOptions?.signal?.aborted || (err instanceof ProviderError && err.code === 'UPSTREAM_TIMEOUT')) && typeof (err as { status?: unknown } | null)?.status !== 'number' && !(err instanceof APIConnectionError)) {
                         recordLlmRequestMetric({
                             ...metricBase(), ttftMs: onToken && firstChunkAt !== null ? firstChunkAt - startedAt : null, totalMs: Date.now() - startedAt, finishReason: 'aborted',
                         });

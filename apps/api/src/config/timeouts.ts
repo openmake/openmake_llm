@@ -57,6 +57,16 @@ export const LLM_TIMEOUTS = {
     EXTERNAL_FIRST_CHUNK_TIMEOUT_MS: readNonNegativeMs(process.env.EXTERNAL_LLM_FIRST_CHUNK_TIMEOUT_MS, 120000),
     /** 외부 provider 스트리밍 채팅: 첫 청크 뒤 청크 사이 유휴 상한 (ms). 0 = 끔. env override: EXTERNAL_LLM_STREAM_IDLE_TIMEOUT_MS */
     EXTERNAL_STREAM_IDLE_TIMEOUT_MS: readNonNegativeMs(process.env.EXTERNAL_LLM_STREAM_IDLE_TIMEOUT_MS, 120000),
+    /**
+     * 내부 모델 스트리밍 채팅: 첫 청크까지 상한 (ms) — 입력 1k 토큰마다 FAST_FAIL_PREFILL_MS_PER_1K_TOKENS 를 더한다. 0 = 끔.
+     * fast-fail 이 걸리는 첫 시도는 그것이 대신하고, 다른 모델로 다시 부른 시도와 fast-fail 을 끈 구성에 쓴다. env override: LLM_STREAM_FIRST_CHUNK_TIMEOUT_MS
+     */
+    STREAM_FIRST_CHUNK_TIMEOUT_MS: readNonNegativeMs(process.env.LLM_STREAM_FIRST_CHUNK_TIMEOUT_MS, 120000),
+    /**
+     * 내부 모델 스트리밍 채팅: 첫 청크 뒤 청크 사이 유휴 상한 (ms). 0 = 끔. 에이전트 작업의 TURN_STREAM_IDLE_MS 와 같은 값이다 —
+     * 추론과 도구 인자도 청크로 오며, 5,145토큰을 쓰는 290초 동안 간격은 4초 미만이었다(2026-10-05 실측). env override: LLM_STREAM_IDLE_TIMEOUT_MS
+     */
+    STREAM_IDLE_TIMEOUT_MS: readNonNegativeMs(process.env.LLM_STREAM_IDLE_TIMEOUT_MS, 60000),
     /** 관리자 게이트웨이 모델 상태 카드의 `/model/info` 조회 타임아웃 (ms) — 느리면 카드가 실패 사유를 보인다 */
     GATEWAY_MODEL_STATUS_TIMEOUT_MS: Number(process.env.LLM_GATEWAY_MODEL_STATUS_TIMEOUT_MS) || 5000,
     /**
