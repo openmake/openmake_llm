@@ -9,17 +9,23 @@
  * @module chat/interrupted-answer
  */
 import { stripArtifactMarkup } from '../llm/artifact-parser';
-import { confirmedAnswerOf } from '../llm/reasoning-tag-parser';
 import { ProviderError } from '../providers/provider-errors';
 import { saveAssistantMessage } from './request-persistence';
 import { createLogger } from '../utils/logger';
 
 const log = createLogger('InterruptedAnswer');
 
-/** PURE: 끊긴 답에서 저장할 글 — 받은 토큰에 섞인 `<artifact …>` 마크업과 추론 태그의 글을 걷는다. 둘 다 없는 답은 받은 글 그대로 */
+/** 추론 태그로 볼 수 있는 글자 — 대소문자와 빈칸이 달라도, 쓰다가 끊겼어도(`</thi`) 태그로 본다 */
+const REASONING_TAG = /<\s*\/?\s*(?:think|t(?:h(?:in?)?)?\s*$)/i;
+
+/**
+ * PURE: 끊긴 답에서 저장할 글 — 받은 토큰에 섞인 `<artifact …>` 마크업만 걷은 받은 글 그대로다.
+ * 추론 태그의 글자가 어디에든 있으면 빈 값이다. 어디까지 추론인지 끊긴 글로는 확정할 수 없어 답으로 남기지 않는다.
+ */
 export function visiblePartialAnswer(streamed: string): string {
+    if (REASONING_TAG.test(streamed)) return '';
     const { content, artifactIds } = stripArtifactMarkup(streamed);
-    const visible = confirmedAnswerOf(artifactIds.length > 0 ? content.trimEnd() : content);
+    const visible = artifactIds.length > 0 ? content.trimEnd() : content;
     return visible.trim() ? visible : '';
 }
 
