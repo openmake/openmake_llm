@@ -57,7 +57,7 @@ export function createStallWatchdog(opts: {
         if (timer) clearTimeout(timer);
         timer = undefined;
         stopWaiting();
-        controller.abort();
+        controller.abort(opts.callerSignal?.reason);
     };
     if (opts.callerSignal?.aborted) onCallerAbort();
     else opts.callerSignal?.addEventListener('abort', onCallerAbort, { once: true });

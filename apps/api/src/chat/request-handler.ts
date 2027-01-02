@@ -49,6 +49,7 @@ import { resolveInboundImages, resolveHistoryImages, InboundImageError, type Inb
 import { attachStoredHistoryImages } from './history-stored-images';
 import { buildTurnAttachments } from '../services/chat-service/turn-attachments';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
+import { withoutLimitNotices } from '../prompts/chat-output-limit';
 import type {
     ChatUserContext,
     ExecutionPlanResult,
@@ -237,7 +238,7 @@ export class ChatRequestHandler {
 
         // 0. 이미지 입력 정규화 — 주소 형태는 서버가 받아 data URL 로(2026-11-08 점검). 세션·저장 전에 실패시킨다.
         const imageOpts = { signal: abortSignal, budget: { remaining: FILE_ATTACH_LIMITS.MAX_IMAGES } };
-        const [images, inboundHistory] = await Promise.all([resolveInboundImages(rawImages, imageOpts), resolveHistoryImages(rawHistory, imageOpts)])
+        const [images, inboundHistory] = await Promise.all([resolveInboundImages(rawImages, imageOpts), resolveHistoryImages(withoutLimitNotices(rawHistory), imageOpts)])
             .catch((e) => { throw e instanceof InboundImageError ? new ChatRequestError(e.message, 400, `inbound_image_${e.code}`) : e; });
 
         // 1. ExecutionPlan 해석
@@ -367,6 +368,7 @@ export class ChatRequestHandler {
         // 위임 작업에 가지 않았고, 이전 메시지 이미지 대체(delegate-attachments)가 방금 저장한 이번 턴 이미지를 "이전 메시지" 로 집었다.
         const turnAttachments = params.attachments ?? buildTurnAttachments(undefined, images);
 
+        let limited = false;
         const chatRequest: ChatMessageRequest = {
             message,
             ...(userInvokedIds.length > 0 ? { userInvokedIds } : {}),
@@ -403,6 +405,8 @@ export class ChatRequestHandler {
             // 맡기지 못해 일반 경로로 답하게 되면 그때부터는 보통 턴이다 — 작업 게이트도 그때 판정한다
             ...(delegation ? { delegation: { ...delegation, prepare: () => { taskGate = startTaskGate(false); return delegation.prepare(); } } } : {}),
             abortSignal,
+            ...(params.limitNotice === false ? { limitNotice: false as const } : {}),
+            onAnswerLimited: () => { limited = true; },
             userLanguagePreference,
             // 언어 감지용 원문 — WS 는 확장 전 원문을 넘기고, REST 는 여기서 확장하므로 입력이 곧 원문
             originalMessage: originalMessage ?? rawMessage,
@@ -505,7 +509,7 @@ export class ChatRequestHandler {
             model: servedModel,
             executionPlan: plan,
             responseTime,
-            finish_reason: 'stop',
+            finish_reason: limited ? 'length' : 'stop',
             routingMeta: {
                 fastPath: fastPath.matched,
                 agentBypass: !!(params.apiKeyId || fastPath.matched || userAgentBypass),

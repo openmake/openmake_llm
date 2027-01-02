@@ -201,7 +201,8 @@ export async function generateReport(params: {
                 reportedChars = accumulatedChars;
                 onReportProgress?.(accumulatedChars);
             },
-            { think: false, signal: reportSignal },
+            // 보고서는 따로 잡은 시간(위 reportSignal)까지 쓴다 — 공통 상한보다 길다
+            { think: false, signal: reportSignal, maxCallMs: RESEARCH_TIMEOUTS.REPORT_GENERATION_MS },
         );
         throwIfAborted();
 

@@ -85,6 +85,10 @@ export interface UsageMetrics {
      * "length" 가 발생하면 max_tokens 한도에서 절단 — reasoning 모델은 본문 미생성 위험.
      */
     finish_reason?: string;
+    /** 앱이 상한으로 끝낸 호출의 까닭 — finish_reason 은 length 다(llm/call-limits) */
+    ended_by?: 'time_limit' | 'repetition';
+    /** 상류가 사용량을 주기 전에 상한이 끝낸 호출의 출력 어림 — 실측이 아니다. 수치 기록에만 쓴다 */
+    estimated_output_tokens?: number;
     /**
      * 컨텍스트 창에 맞추려고 요청 사본에서 잘라낸 오래된 메시지 수(model-pool) — 잘라냈을 때만 있다.
      * 호출자의 대화 원본은 그대로라, 호출자가 알아야 기록하거나 대응할 수 있다.

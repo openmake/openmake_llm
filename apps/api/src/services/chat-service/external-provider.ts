@@ -42,6 +42,7 @@ import { appendDeterministicBlocks } from './external-deterministic-append';
 import { DelegationNotMadeError } from './confirmed-delegation';
 import { delegatedResult } from './delegated-turn';
 import { createThinkingCap } from './thinking-cap';
+import { dropUnfinishedCalls, limitEndOf, limitEnding } from './output-limit';
 import { toolRouteOf } from '../../llm/external-tool-policy';
 import { withoutAnsweredChoices } from './install-intent';
 
@@ -203,6 +204,7 @@ export async function runExternalStream(
     let errorCode: string | null = null;
     /** 본문 없이 끝나 안내문으로 답했는가(하네스 C3) — 요청 기록을 정상 완료와 구분한다 */
     let emptyAnswer: { reasoningOnly: boolean } | null = null;
+    /** 마지막 턴이 길이로 끝났으면 그 까닭 */
     let result: import('../../providers/i-provider').ChatStreamResult | undefined;
     let inputTokensTotal = 0;
     let outputTokensTotal = 0;
@@ -325,7 +327,7 @@ export async function runExternalStream(
                 // 추론만 이어져 끊은 호출은 본문 없이 끝난 턴이다 — 아래 빈 응답 방어가 추론도 끄고 다시 답하게 한다
                 const cutTurn = cap.cut();
                 if (cutTurn) thinkingOff = true;
-                const streamed = cutTurn ?? received;
+                const streamed = dropUnfinishedCalls(cutTurn ?? received);
                 result = streamed;
                 toolRouter.afterResult(streamed, turnTools);
                 // 강제 도구 대신 본문·다른 도구로 끝났으면 내부 전환·중단(enforce). 빈 턴은 null — 아래 빈 응답 규칙이 맡는다
@@ -352,6 +354,7 @@ export async function runExternalStream(
                     const forcedEmpty = forced?.afterEmpty(hasDeterministicAnswerOf(state));
                     if (forcedEmpty === 'keep') break;
                     if (forcedEmpty) throw forcedEmpty;
+                    if (limitEndOf(result)) break; // 길이로 끝난 턴은 다시 묻지 않는다 — 또 그만큼 쓴다
                     toolRouter.noteEmptyRetry();
                     logger.warn('⚠️ 외부 LLM 빈 응답(텍스트·도구 모두 없음) — 도구 비활성 최종 턴으로 답변 강제');
                     suppressTools = true;
@@ -505,11 +508,20 @@ export async function runExternalStream(
             throwIfAborted(req, result.toolCalls?.length ?? 0);
         }
 
+        // 길이로 끝난 답이면 왜 끝났는지 답 끝에 알린다 — 마지막 호출로 정한다(위 C 의 강제 답도). API 응답은 글을 그대로 두고 finish_reason 으로 알린다
+        const endedBy = limitEndOf(result);
+        if (endedBy) req.onAnswerLimited?.(endedBy);
+        if (endedBy && req.limitNotice !== false) {
+            const ending = limitEnding(result.content ?? '', endedBy, ctx.resolvedLanguage || req.userLanguagePreference);
+            if (ending) onToken(ending, undefined);
+            result = { ...result, content: `${result.content ?? ''}${ending}` };
+        }
         // D. 본문 없이 끝난 턴(하네스 C3): 위 B 의 재요청도 본문 없이(추론만 또는 아무것도 없이) 끝났으면 추론을 답변으로 올리지 않는다
         // (CLAUDE.md "추론만 나온 턴" — 종전 최후 수단은 깨진 추론이 답변으로 저장됐다). 붙일 결정적 답(미디어·통합 블록·산출물·도구 답변)도
         // 없으면 정해진 안내문을 본문으로 보내고 기록에 EMPTY_ANSWER 로 남긴다. 추론은 thinking 채널에만 남는다.
         const hasDeterministicAnswer = hasDeterministicAnswerOf(state);
-        if (!result.content?.trim() && !result.toolCalls?.length && !hasDeterministicAnswer) {
+        // 길이로 끝난 API 답은 비어 있어도 그대로 둔다 — finish_reason 이 알린다(채팅은 위에서 까닭이 붙었다).
+        if (!endedBy && !result.content?.trim() && !result.toolCalls?.length && !hasDeterministicAnswer) {
             // 선택적 도구 턴이 기존 재질문 1회 뒤에도 확정된 빈 stop 이면 안내문 대신 내부 전환(외부 하네스 P1) — 안내문·완료 기록 전에 정한다
             const routeErr = toolRouter.emptyStop(result, 'final', false);
             if (routeErr) throw routeErr;

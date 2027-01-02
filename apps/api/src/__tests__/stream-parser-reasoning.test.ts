@@ -20,7 +20,6 @@ jest.mock('../utils/logger', () => ({
 }));
 
 import { streamChat, nonStreamChat } from '../llm/stream-parser';
-import { FALLBACK_REASONING_ONLY_NOTICE } from '../llm/reasoning-only-recovery';
 import type { ChatRequest } from '../llm/types';
 
 /** delta 청크 배열을 async-iterable stream 으로 반환하는 가짜 OpenAI 클라이언트 */
@@ -145,15 +144,29 @@ describe('stream-parser — 추론만 온 턴 (reasoning-only recovery)', () => 
         expect(contentTokens.join('')).toContain('def foo()');
     });
 
-    it('enable_thinking=true + 추론만으로 max_tokens 소진(length): 절단 안내와 함께 승격 (종전 동작 유지)', async () => {
+    it('enable_thinking=true + 추론만으로 출력 한도에 닿으면(length) 쓰다 만 추론을 답으로 올리지 않는다', async () => {
         const openai = fakeOpenAI([{ reasoning_content: 'long reasoning' }], 'length');
         const { onToken, contentTokens } = collect();
 
         const result = await streamChat(openai, baseReq, onToken, { chat_template_kwargs: { enable_thinking: true } });
 
-        expect(result.content).toContain('long reasoning');
-        expect(result.content).toContain(FALLBACK_REASONING_ONLY_NOTICE);
-        expect(contentTokens.join('')).toContain('long reasoning');
+        expect(result).toMatchObject({ content: '', thinking: 'long reasoning', metrics: { finish_reason: 'length' } });
+        expect(contentTokens.join('')).toBe('');
+    });
+
+    it.each([
+        ['추론을 켠 요청의 `</think>` 없는 글은 본문이 아니다', { enable_thinking: true }, 'qwen3.6-35b-a3b', ''],
+        ['추론하지 않는 모델에 추론을 정하지 않고 부른 글은 본문이다', {}, 'm', '쓰다 만 글'],
+    ])('길이로 끝난 답 — %s', async (_name, chat_template_kwargs, model, content) => {
+        const result = await streamChat(fakeOpenAI([{ content: '쓰다 만 글' }], 'length'), { ...baseReq, model }, collect().onToken, { chat_template_kwargs });
+        if (content) expect(result.content).toContain(content); else expect(result.content).toBe('');
+    });
+
+    it.each([
+        ['추론 필드만', { content: null, reasoning_content: '쓰다 만 추론' }],
+        ['닫히지 않은 태그', { content: '<think>쓰다 만 추론' }],
+    ])('nonStreamChat: 길이로 끝난 답이 %s 이면 본문으로 쓰지 않는다', async (_name, message) => {
+        expect((await nonStreamChat(fakeNonStream(message, 'length'), baseReq, { chat_template_kwargs: { enable_thinking: false } })).content).toBe('');
     });
 
     it('nonStreamChat: enable_thinking=true + reasoning_content 만이면 승격하지 않는다', async () => {

@@ -10,16 +10,9 @@
 import { LLM_TIMEOUTS } from '../config/timeouts';
 import { createLogger } from '../utils/logger';
 import { estimateTokens } from './model-pool';
+import { deltaParts, type StreamDelta } from './stream-delta';
 
 const logger = createLogger('LlmStream');
-
-/** 조각 하나가 나른 것 — OpenAI 호환 스트림의 delta */
-export interface StreamDelta {
-    content?: string | null;
-    reasoning?: string | null;
-    reasoning_content?: string | null;
-    tool_calls?: Array<{ function?: { name?: string; arguments?: string } }>;
-}
 
 export type StreamEnd = 'complete' | 'cut' | 'failed';
 
@@ -49,9 +42,7 @@ export function createStreamTally(p: { model: string; requestClass?: string }): 
     return {
         note(delta, held = false) {
             n.chunks += 1;
-            const thinking = delta?.reasoning ?? delta?.reasoning_content ?? '';
-            const text = delta?.content ?? '';
-            const args = (delta?.tool_calls ?? []).map((c) => (c.function?.name ?? '') + (c.function?.arguments ?? '')).join('');
+            const { reasoning: thinking, content: text, tool: args } = deltaParts(delta);
             n.thinking += thinking.length;
             n.toolArgs += args.length;
             if (held) n.held += text.length; else n.text += text.length;
