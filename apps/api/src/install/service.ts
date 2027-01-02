@@ -16,7 +16,7 @@ import { getAuditService } from '../services/AuditService';
 import { resolveNamedInstall } from '../services/extensions/named-install';
 import { createLogger } from '../utils/logger';
 import { applyInstallPlan, type AppliedInstall, type ApplyRequest } from './apply';
-import { connectServers, describeServers, settleConnections } from './connect';
+import { connectServers, describeServers, releaseMark, settleConnections } from './connect';
 import { describeAddress, parseInstallAddress } from './address';
 import { installSourceDeps } from './fetchers';
 import { readInstallRecord } from './install-record';
@@ -216,8 +216,10 @@ export class InstallService {
     }
 
     async applyPlan(req: ApplyRequest): Promise<AppliedInstall> {
+        const since = releaseMark();
         const applied = await applyInstallPlan(this.pool, req);
         clearAddonStateCache();
+        const settling = settleConnections(req.userId, applied, since);
         const { result } = applied;
         logger.info(`확장 ${result.mode === 'install' ? '설치' : '업데이트'}: ${result.extensionId} "${result.name}" ${result.version} (user=${req.userId}, skills=${result.skills.length}, agents=${result.agents.length}, mcp=${result.mcpServers.length})`);
         await getAuditService().logAudit({
@@ -230,7 +232,7 @@ export class InstallService {
                 skills: result.skills.length, agents: result.agents.length, mcpServers: result.mcpServers.map((s) => s.name), removed: result.removed.length,
             },
         }).catch((e) => logger.warn(`설치 감사 기록 실패(설치는 유지): ${e instanceof Error ? e.message : String(e)}`));
-        await settleConnections(req.userId, applied);
+        await settling;
         return applied;
     }
 
@@ -249,13 +251,14 @@ export class InstallService {
         return (await this.applyPlan({ userId: actor.userId, planId: id, activate: false })).result;
     }
 
-    async connections(stored: StoredInstallPlan): Promise<McpServerConnection[]> {
-        return describeServers(stored.userId, (stored.result?.mcpServers ?? []).map((s) => s.id));
+    /** role 은 보는 사람의 역할 — 전역 서버의 실패 원문은 관리자에게만 나간다 */
+    async connections(stored: StoredInstallPlan, role?: string): Promise<McpServerConnection[]> {
+        return describeServers(stored.userId, (stored.result?.mcpServers ?? []).map((s) => s.id), role);
     }
 
-    async reconnect(stored: StoredInstallPlan): Promise<McpServerConnection[]> {
+    async reconnect(stored: StoredInstallPlan, since: number, role?: string): Promise<McpServerConnection[]> {
         const states = await this.connections(stored);
-        await connectServers(stored.userId, states.filter((s) => s.state === 'failed' || s.state === 'off').map((s) => s.id));
-        return this.connections(stored);
+        await connectServers(stored.userId, states.filter((s) => s.state === 'failed' || s.state === 'off').map((s) => s.id), since);
+        return this.connections(stored, role);
     }
 }

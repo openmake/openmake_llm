@@ -63,6 +63,21 @@ describe('ToolRouter.executeTool — 끊긴 사용자 MCP 복구', () => {
         expect(fresh.callTool).toHaveBeenCalledTimes(1);
     });
 
+    it('부르는 사이 새 연결로 바뀌었으면 그 연결은 닫지 않고 거기로 재시도한다', async () => {
+        const stale = fakeClient();
+        const fresh = fakeClient();
+        pool.add('3', 'mcp_3_od', asClient(stale));
+        stale.callTool.mockImplementation(async () => {
+            pool.add('3', 'mcp_3_od', asClient(fresh));
+            return { content: [{ type: 'text', text: 'Not connected' }], isError: true };
+        });
+
+        const r = await new ToolRouter().executeTool(TOOL, {}, USER);
+
+        expect(r.isError).toBeFalsy();
+        expect([fresh.disconnect.mock.calls.length, fresh.callTool.mock.calls.length]).toEqual([0, 1]);
+    });
+
     it('호출이 "Not connected" 로 실패하면 재기동 후 1회만 재시도한다', async () => {
         const stale = fakeClient({ result: { content: [{ type: 'text', text: '도구 실행 오류 (open-design::list_projects): Not connected' }], isError: true } });
         const fresh = fakeClient();

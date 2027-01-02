@@ -1783,7 +1783,8 @@
     "status": {
       "connected": "Verbunden",
       "degraded": "Beeinträchtigt",
-      "disconnected": "Getrennt"
+      "disconnected": "Getrennt",
+      "connecting": "Wird verbunden"
     },
     "disconnect": "Trennen",
     "reconnect": "Erneut verbinden",
@@ -1887,7 +1888,14 @@
         "unknown": "Dieser Server deklariert eine MCP-Erweiterung, die OpenMake nicht kennt. Die Basis-Tools des Servers funktionieren weiterhin."
       }
     },
-    "dismissNotice": "Schließen"
+    "dismissNotice": "Schließen",
+    "startPhase": {
+      "waiting_install": "Wartet auf die Installation. Das kann einige Minuten dauern.",
+      "installing": "Wird installiert. Das kann einige Minuten dauern."
+    },
+    "previousFailure": "Letzter Fehler:",
+    "connectFailed": "Verbindung fehlgeschlagen",
+    "connectInterrupted": "Keine Antwort auf die Verbindungsanfrage. Der aktuelle Status wurde neu geladen."
   },
   "mcpCatalog": {
     "pageTitle": "MCP-Katalog",

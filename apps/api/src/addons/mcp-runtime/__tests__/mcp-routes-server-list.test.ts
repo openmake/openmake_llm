@@ -6,7 +6,7 @@ jest.mock('../../../auth', () => ({
     optionalAuth: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 const statuses: Array<{ serverId: string; status: string; toolCount: number; error?: string }> = [];
-jest.mock('../index', () => ({ getUnifiedMCPClient: () => ({ getServerRegistry: () => ({ getAllStatuses: () => statuses }) }) }));
+jest.mock('../index', () => ({ getUnifiedMCPClient: () => ({ getServerRegistry: () => ({ getAllStatuses: () => statuses, getStarting: () => undefined }) }) }));
 jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getPool: () => ({}) }) }));
 const rows: Array<{ id: string }> = [];
 const getEnvSchema = jest.fn();
@@ -28,7 +28,7 @@ jest.mock('../data/mcp-negotiation-repository', () => ({
 }));
 const userClients = new Map<string, { getStatus: () => { status: string; toolCount: number; signInCode?: string } }>();
 jest.mock('../lifecycle-supervisor', () => ({
-    getLifecycleSupervisor: () => ({ getUserClient: (_u: string, id: string) => userClients.get(id) }),
+    getLifecycleSupervisor: () => ({ getUserClient: (_u: string, id: string) => userClients.get(id), getStarting: () => undefined }),
 }));
 jest.mock('../sandbox-bootstrap', () => ({ removeSandboxCacheVolume: jest.fn(async () => false) }));
 jest.mock('../../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: jest.fn(async () => undefined) }) }));

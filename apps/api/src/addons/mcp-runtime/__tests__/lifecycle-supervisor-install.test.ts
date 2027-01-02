@@ -6,6 +6,7 @@ jest.mock('../../../utils/logger', () => ({
     createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }),
 }));
 
+import { releaseClock } from '../release-clock';
 import { MCPLifecycleSupervisor, type ServerSpawnConfig } from '../lifecycle-supervisor';
 import { UserMCPPool } from '../user-pool';
 import { parseConnectError, withStderrCause } from '../connect-error';
@@ -72,13 +73,13 @@ function setup(plan: Plan, over: { row?: Record<string, unknown>; repaired?: boo
 }
 
 const until = async (ready: () => boolean): Promise<void> => { while (!ready()) await new Promise((r) => setTimeout(r, 2)); };
-const spawn = (t: ReturnType<typeof setup>, id = 'a'): Promise<unknown> => t.sv.spawnUserServer('u-1', id).catch((e: Error) => e.message);
+const spawn = (t: ReturnType<typeof setup>, id = 'a'): Promise<unknown> => t.sv.spawnUserServer('u-1', id, releaseClock.now()).catch((e: Error) => e.message);
 const INSTALL = ['띄움 a', '닫음 a', '치움 a', '띄움 a(설치)'];
 
 describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', () => {
     it('상한을 올려 설치를 마치고 닫은 뒤, 그 컨테이너가 없어진 것을 확인하고 원래 상한으로 띄운다 — 크래시로 남기지 않는다', async () => {
         const t = setup({ a: [broken, 'ok', 'ok'] });
-        await expect(t.sv.spawnUserServer('u-1', 'a')).resolves.toBeDefined();
+        await expect(t.sv.spawnUserServer('u-1', 'a', releaseClock.now())).resolves.toBeDefined();
         expect(t.log).toEqual([...INSTALL, '연결 a(설치)', '닫음 a(설치)', '없앰 a(설치)', '띄움 a', '연결 a']);
         expect(t.rows()).toEqual([['starting', undefined], ['starting', `${MCP_RUNNER_CACHE_REPAIRED_NOTE}: npx=d48a43ed96baaf3a`], ['running', undefined]]);
         const started = t.clientFactory.mock.calls.map(([c]) => c);
@@ -92,7 +93,7 @@ describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', 
 
     it.each([['죽으면', closed, 'unknown'], ['시간 초과면', timedOut, 'timeout']])('설치가 %s 다시 띄우지 않고 그 실패를 크래시 1건으로 남긴다', async (_name, failure, code) => {
         const t = setup({ a: [broken, failure] });
-        await expect(t.sv.spawnUserServer('u-1', 'a')).rejects.toThrow(/MCP 서버에 연결하지 못했습니다/);
+        await expect(t.sv.spawnUserServer('u-1', 'a', releaseClock.now())).rejects.toThrow(/MCP 서버에 연결하지 못했습니다/);
         expect(t.log).toEqual([...INSTALL, '닫음 a(설치)', '없앰 a(설치)']);
         expect(t.rows().map(([x]) => x)).toEqual(['starting', 'starting', 'crashed']);
         expect(parseConnectError(String(t.rows()[2][1]))?.code).toBe(code);
@@ -100,7 +101,7 @@ describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', 
 
     it('한 시작에 한 번만 한다 — 설치한 뒤 또 깨진 캐시로 실패하면 그 실패를 남긴다', async () => {
         const t = setup({ a: [broken, 'ok', broken] });
-        await expect(t.sv.spawnUserServer('u-1', 'a')).rejects.toThrow();
+        await expect(t.sv.spawnUserServer('u-1', 'a', releaseClock.now())).rejects.toThrow();
         expect(t.clientFactory).toHaveBeenCalledTimes(3);
         expect(t.repairRunnerCache).toHaveBeenCalledTimes(1);
         expect(t.rows().filter(([x]) => x === 'crashed')).toHaveLength(1);
@@ -139,26 +140,26 @@ describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', 
             ['설치가 실패했고 캐시가 여전히 깨졌으면', closed, [broken, 'ok', 'ok'], 5],
         ] as Array<[string, Plan['a'][number], Plan['a'], number]>)('%s: 다음 시작은 그 컨테이너가 없어진 것을 확인하기 전에 아무것도 띄우지 않는다', async (_name, install, next, launched) => {
             const t = stuck({ a: [broken, install, ...next] });
-            await expect(t.sv.spawnUserServer('u-1', 'a')).rejects.toThrow();
+            await expect(t.sv.spawnUserServer('u-1', 'a', releaseClock.now())).rejects.toThrow();
             expect(t.started()).toBe(2);
-            await expect(t.sv.spawnUserServer('u-1', 'a')).rejects.toThrow(MCP_INSTALL_LEFTOVER_MESSAGE);
+            await expect(t.sv.spawnUserServer('u-1', 'a', releaseClock.now())).rejects.toThrow(MCP_INSTALL_LEFTOVER_MESSAGE);
             expect(t.started()).toBe(2);
             expect(t.rows().filter(([x]) => x === 'crashed')).toHaveLength(2);
             expect(new Set(t.removed())).toEqual(new Set([t.installId()]));
             t.docker.down = false;
-            await expect(t.sv.spawnUserServer('u-1', 'a')).resolves.toBeDefined();
+            await expect(t.sv.spawnUserServer('u-1', 'a', releaseClock.now())).resolves.toBeDefined();
             expect(t.started()).toBe(launched);
             // 없어진 것을 확인하면 잊는다 — 그 뒤로는 다시 찾지 않는다
             const asked = t.removed().filter((l) => l === t.installId()).length;
             await t.sv.killUserServer('u-1', 'a');
-            await t.sv.spawnUserServer('u-1', 'a');
+            await t.sv.spawnUserServer('u-1', 'a', releaseClock.now());
             expect(t.removed().filter((l) => l === t.installId())).toHaveLength(asked);
         });
 
         it('다른 서버는 그대로 띄우되, 설치는 남은 것이 없어진 뒤에만 한다', async () => {
             const t = stuck({ a: [broken, 'ok'], b: ['ok'], c: [broken, broken, 'ok', 'ok'] });
             await spawn(t);
-            await expect(t.sv.spawnUserServer('u-1', 'b')).resolves.toBeDefined();
+            await expect(t.sv.spawnUserServer('u-1', 'b', releaseClock.now())).resolves.toBeDefined();
             expect(t.removed()).toHaveLength(1);
             await expect(spawn(t, 'c')).resolves.toMatch(MCP_INSTALL_LEFTOVER_MESSAGE);
             expect(t.log).not.toContain('띄움 c(설치)');
@@ -264,7 +265,7 @@ describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', 
         const first = spawn(t);
         await until(() => t.log.includes('띄움 a(설치)'));
         owner.user_id = 'u-2';
-        await t.sv.spawnUserServer('u-2', 'a');
+        await t.sv.spawnUserServer('u-2', 'a', releaseClock.now());
         expect(t.removeContainers).not.toHaveBeenCalled();
         await new Promise((r) => setTimeout(r, 10));
         await t.sv.killUserServer('u-1', 'a');
@@ -331,5 +332,33 @@ describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', 
         beginMcpShutdown();
         await expect(spawned).resolves.toMatch(/서버 시작을 멈췄습니다/);
         expect([t.userPool.has('u-1', 'a'), t.log.includes('닫음 a')]).toEqual([false, true]);
+    });
+});
+
+describe('시작 중이라는 상태', () => {
+    const phase = (t: ReturnType<typeof setup>, id: string, userId = 'u-1') => t.sv.getStarting(userId, id)?.phase;
+
+    it('처음 시작 → 설치 → 차례를 기다리는 서버를 구별하고, 끝나면 없어진다', async () => {
+        const t = setup({ a: ['hang'], b: [broken, 'hang'], c: [broken, 'ok', 'ok'] });
+        expect(phase(t, 'a')).toBeUndefined();
+        const before = Date.now();
+        const a = spawn(t, 'a');
+        await until(() => phase(t, 'a') === 'starting');
+        expect(Date.parse(String(t.sv.getStarting('u-1', 'a')?.startedAt))).toBeGreaterThanOrEqual(before);
+        expect(phase(t, 'a', 'u-2')).toBeUndefined();
+        const b = spawn(t, 'b');
+        await until(() => t.log.includes('띄움 b(설치)'));
+        const c = spawn(t, 'c');
+        await until(() => t.log.includes('치움 c'));
+        await until(() => phase(t, 'c') === 'waiting_install');
+        expect([phase(t, 'a'), phase(t, 'b')]).toEqual(['starting', 'installing']);
+
+        // 멈추는 중인 시작은 시작 중이 아니다
+        const stopped = t.sv.killUserServer('u-1', 'b');
+        expect(phase(t, 'b')).toBeUndefined();
+        await Promise.all([stopped, b, c]);
+        expect(phase(t, 'c')).toBeUndefined();
+        await t.sv.killUserServer('u-1', 'a');
+        await a;
     });
 });

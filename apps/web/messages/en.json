@@ -1783,7 +1783,8 @@
     "status": {
       "connected": "Connected",
       "degraded": "Degraded",
-      "disconnected": "Disconnected"
+      "disconnected": "Disconnected",
+      "connecting": "Connecting"
     },
     "disconnect": "Disconnect",
     "reconnect": "Reconnect",
@@ -1887,7 +1888,14 @@
         "unknown": "This server declares an MCP extension OpenMake doesn't recognize. The server's basic tools still work."
       }
     },
-    "dismissNotice": "Dismiss"
+    "dismissNotice": "Dismiss",
+    "startPhase": {
+      "waiting_install": "Waiting for its turn to install. This can take a few minutes.",
+      "installing": "Installing. This can take a few minutes."
+    },
+    "previousFailure": "Last failure:",
+    "connectFailed": "Could not connect",
+    "connectInterrupted": "No response to the connection request. The current status was reloaded."
   },
   "mcpCatalog": {
     "pageTitle": "MCP Catalog",

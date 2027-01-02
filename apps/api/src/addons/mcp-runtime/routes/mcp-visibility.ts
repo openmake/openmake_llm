@@ -23,6 +23,12 @@ export function canViewServer(actor: Actor, server: UserMcpServerRow): boolean {
     return server.user_id === actor.id;
 }
 
+/** 연결 실패에 상대 서버가 남긴 글(오류 본문·stderr)을 볼 수 있는가 — 전역 서버는 관리자만, 사용자 서버는 그 소유자와 관리자 */
+export function canSeeFailureText(actor: Actor, server: Pick<UserMcpServerRow, 'user_id' | 'visibility'>): boolean {
+    if (isAdminRole(actor.role)) return true;
+    return server.visibility !== 'global' && !!actor.id && server.user_id === actor.id;
+}
+
 export function canDeleteServer(actor: Actor, server: UserMcpServerRow): boolean {
     if (isAdminRole(actor.role)) return true;
     return server.user_id === actor.id;

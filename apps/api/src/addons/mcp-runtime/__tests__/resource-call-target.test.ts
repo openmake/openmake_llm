@@ -88,7 +88,7 @@ describe.each(CALLS)('%s', (name, args) => {
 
     it('승인한 서버가 같은 이름의 다른 서버로 바뀌면 읽지 않는다', async () => {
         start('mcp-a', 'files');
-        const r = await approvedCall(name, args, async () => { rows.length = 0; await pool.remove('3', 'mcp-a'); start('mcp-b', 'files'); });
+        const r = await approvedCall(name, args, async () => { rows.length = 0; await pool.remove('3', 'mcp-a', pool.get('3', 'mcp-a')!); start('mcp-b', 'files'); });
         expect(r).toMatchObject({ isError: true, said: expect.stringContaining('다시 호출하세요') });
         expect(reached).toEqual([]);
     });

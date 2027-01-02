@@ -1,4 +1,5 @@
 import { MCPLifecycleSupervisor } from '../lifecycle-supervisor';
+import { releaseClock } from '../release-clock';
 import { UserMCPPool } from '../user-pool';
 
 interface MockRepo {
@@ -86,14 +87,14 @@ describe('MCPLifecycleSupervisor', () => {
         });
         const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
 
-        const [a, b] = await Promise.all([sv.spawnUserServer('u-1', 's-1'), sv.spawnUserServer('u-1', 's-1')]);
+        const [a, b] = await Promise.all([sv.spawnUserServer('u-1', 's-1', releaseClock.now()), sv.spawnUserServer('u-1', 's-1', releaseClock.now())]);
 
         expect(factory).toHaveBeenCalledTimes(1);
         expect(a).toBe(b);
         expect(userPool.has('u-1', 's-1')).toBe(true);
         // 완료 후엔 in-flight 가 비워져 stale evict → respawn 경로가 막히지 않는다
         await sv.killUserServer('u-1', 's-1');
-        await sv.spawnUserServer('u-1', 's-1');
+        await sv.spawnUserServer('u-1', 's-1', releaseClock.now());
         expect(factory).toHaveBeenCalledTimes(2);
     });
 
@@ -128,7 +129,7 @@ describe('MCPLifecycleSupervisor', () => {
             const { factory, clients } = mkSlowFactory();
             const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
 
-            const spawn = sv.spawnUserServer('u-1', 's-1').catch((e: Error) => e);
+            const spawn = sv.spawnUserServer('u-1', 's-1', releaseClock.now()).catch((e: Error) => e);
             await started(factory, 1);
             expect(await sv.killUserServer('u-1', 's-1')).toBe(true);
 
@@ -151,7 +152,7 @@ describe('MCPLifecycleSupervisor', () => {
             });
             const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
 
-            const spawn = sv.spawnUserServer('u-1', 's-1').catch((e: Error) => e);
+            const spawn = sv.spawnUserServer('u-1', 's-1', releaseClock.now()).catch((e: Error) => e);
             await started(factory, 1);
             await sv.killUserServer('u-1', 's-1');
 
@@ -165,12 +166,11 @@ describe('MCPLifecycleSupervisor', () => {
             const userPool = new UserMCPPool();
             const repo = mkRepo();
             let loaded!: () => void;
-            repo.getServerById.mockImplementationOnce(async (id: string) => mkRow({ id }))
-                .mockImplementation((id: string) => new Promise((resolve) => { loaded = () => resolve(mkRow({ id })); }));
+            repo.getServerById.mockImplementation((id: string) => new Promise((resolve) => { loaded = () => resolve(mkRow({ id })); }));
             const { factory } = mkSlowFactory();
             const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
 
-            const spawn = sv.spawnUserServer('u-1', 's-1').catch((e: Error) => e);
+            const spawn = sv.spawnUserServer('u-1', 's-1', releaseClock.now()).catch((e: Error) => e);
             while (!loaded) await new Promise((r) => setTimeout(r, 1));
             const kill = sv.killUserServer('u-1', 's-1');
             loaded();
@@ -188,13 +188,13 @@ describe('MCPLifecycleSupervisor', () => {
             const { factory, clients } = mkSlowFactory();
             const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
 
-            const spawn = sv.spawnUserServer('u-1', 's-1').catch((e: Error) => e);
+            const spawn = sv.spawnUserServer('u-1', 's-1', releaseClock.now()).catch((e: Error) => e);
             await started(factory, 1);
             await sv.shutdownAll();
 
             expect(clients[0].disconnect).toHaveBeenCalled();
             expect(await spawn).toBeInstanceOf(Error);
-            await expect(sv.spawnUserServer('u-1', 's-2')).rejects.toThrow('멈췄습니다');
+            await expect(sv.spawnUserServer('u-1', 's-2', releaseClock.now())).rejects.toThrow('멈췄습니다');
             expect(factory).toHaveBeenCalledTimes(1);
             expect(userPool.size()).toBe(0);
         });
@@ -207,11 +207,11 @@ describe('MCPLifecycleSupervisor', () => {
             const { factory, clients } = mkSlowFactory();
             const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
 
-            const first = sv.spawnUserServer('u-1', 's-1').catch((e: Error) => e);
+            const first = sv.spawnUserServer('u-1', 's-1', releaseClock.now()).catch((e: Error) => e);
             await started(factory, 1);
             url = 'https://new.example/mcp';
             const kill = sv.killUserServer('u-1', 's-1');
-            const second = sv.spawnUserServer('u-1', 's-1');
+            const second = sv.spawnUserServer('u-1', 's-1', releaseClock.now());
             await kill;
             await started(factory, 2);
             clients[1].open();
@@ -230,9 +230,9 @@ describe('MCPLifecycleSupervisor', () => {
             const { factory, clients } = mkSlowFactory();
             const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
 
-            const mine = sv.spawnUserServer('u-1', 's-1').catch((e: Error) => e);
+            const mine = sv.spawnUserServer('u-1', 's-1', releaseClock.now()).catch((e: Error) => e);
             await started(factory, 1);
-            const other = sv.spawnUserServer('u-2', 's-2');
+            const other = sv.spawnUserServer('u-2', 's-2', releaseClock.now());
             await started(factory, 2);
             await sv.onUserLogout('u-1');
             clients[1].open();
@@ -250,7 +250,7 @@ describe('MCPLifecycleSupervisor', () => {
             const factory = jest.fn().mockReturnValue({ connect: jest.fn().mockRejectedValue(new Error('listTools 실패')), disconnect, on: jest.fn() });
             const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: factory });
 
-            await expect(sv.spawnUserServer('u-1', 's-1')).rejects.toThrow('listTools 실패');
+            await expect(sv.spawnUserServer('u-1', 's-1', releaseClock.now())).rejects.toThrow('listTools 실패');
             expect(disconnect).toHaveBeenCalledTimes(1);
             expect(statesOf(repo)).toEqual(['starting', 'crashed']);
         });
@@ -260,7 +260,7 @@ describe('MCPLifecycleSupervisor', () => {
                 const repo = mkRepo();
                 repo.getServerById.mockImplementation(async (id: string) => mkRow({ id, transport_type, url: 'https://mcp.example.com/mcp' }));
                 const factory = jest.fn().mockReturnValue({ connect: jest.fn().mockRejectedValue(new Error('401 Unauthorized')), disconnect: jest.fn().mockResolvedValue(undefined), on: jest.fn() });
-                await new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: factory }).spawnUserServer('u-1', 's-1').catch(() => undefined);
+                await new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: factory }).spawnUserServer('u-1', 's-1', releaseClock.now()).catch(() => undefined);
                 return repo.recordInstanceTransition.mock.calls.find((c: unknown[]) => c[2] === 'crashed')?.[4];
             };
             expect(await recorded('stdio')).toBe('[unknown] 401 Unauthorized');
@@ -274,7 +274,7 @@ describe('MCPLifecycleSupervisor', () => {
             const factory = jest.fn().mockReturnValue({ connect: jest.fn().mockRejectedValue(refused), disconnect: jest.fn().mockResolvedValue(undefined), on: jest.fn() });
             const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: factory });
 
-            const failure = await sv.spawnUserServer('u-1', 's-1').catch((e: unknown) => e);
+            const failure = await sv.spawnUserServer('u-1', 's-1', releaseClock.now()).catch((e: unknown) => e);
             expect(failure).toMatchObject({ statusCode: 424, code: 'MCP_CONNECT_FAILED', cause: refused });
             expect((failure as Error).message).not.toMatch(/<|secret page/);
             expect(repo.recordInstanceTransition).toHaveBeenCalledWith('s-1', 'u-1', 'crashed', undefined, expect.stringMatching(/^\[auth_required\] /));
@@ -375,7 +375,7 @@ describe('MCPLifecycleSupervisor', () => {
         const { factory } = mkClientFactory();
         const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
 
-        const client = await sv.spawnUserServer('u-1', 's-x');
+        const client = await sv.spawnUserServer('u-1', 's-x', releaseClock.now());
         expect(client).toBeDefined();
         expect(userPool.has('u-1', 's-x')).toBe(true);
     });
@@ -396,7 +396,7 @@ describe('MCPLifecycleSupervisor', () => {
         }));
         const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory as never });
 
-        await sv.spawnUserServer('u-1', 's-crash');
+        await sv.spawnUserServer('u-1', 's-crash', releaseClock.now());
         expect(userPool.has('u-1', 's-crash')).toBe(true);
 
         handlers['exit']?.(137, null, 'SIGKILL');
@@ -418,7 +418,7 @@ describe('MCPLifecycleSupervisor', () => {
         const { factory } = mkClientFactory();
         const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
 
-        await sv.spawnUserServer('u-1', 's-b');
+        await sv.spawnUserServer('u-1', 's-b', releaseClock.now());
         expect(factory).toHaveBeenCalledTimes(1);
         expect(factory.mock.calls[0][0].sandbox_bridge_allowed).toBe(expected);
     });
