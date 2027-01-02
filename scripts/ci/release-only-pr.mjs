@@ -3,10 +3,12 @@
 // 바꿔도 되는 파일과 값은 기준 브랜치 쪽 release-please 설정으로 정한다(pipeline/github.mjs 의 릴리스 판정과 같은 규칙).
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { basename, dirname } from 'node:path/posix';
 import { isEntrypoint } from './entrypoint.mjs';
 import { onlyMetadataSince } from '../pipeline/github.mjs';
 
 const MANIFEST = '.release-please-manifest.json';
+const LOCK = 'package-lock.json';
 const BASE_BRANCH = 'main';
 const TEAM = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
@@ -34,9 +36,14 @@ export function whyNotReleaseOnly(event, head = 'HEAD') {
     why.push(`판 번호와 변경 기록 말고도 바뀌었거나 판이 오르지 않았다(파일 ${changed.length}개)`);
     return why;
   }
-  // release-please 는 모든 파일의 판을 매니페스트와 같은 값으로 쓴다
+  // release-please 는 모든 파일의 판을, 잠금 파일 안의 것까지 매니페스트와 같은 값으로 쓴다
   const version = json(head, MANIFEST)['.'];
-  const odd = changed.filter((path) => path.endsWith('.json') && path !== MANIFEST && json(head, path).version !== version);
+  const packages = changed.filter((path) => basename(path) === 'package.json');
+  const locked = json(head, LOCK).packages;
+  const odd = [
+    ...[LOCK, ...packages].filter((path) => json(head, path).version !== version),
+    ...packages.map((path) => (dirname(path) === '.' ? '' : dirname(path))).filter((key) => locked[key]?.version !== version).map((key) => `${LOCK} 의 "${key}"`),
+  ];
   if (odd.length) why.push(`매니페스트와 판이 다르다: ${odd.join(', ')}`);
   return why;
 }

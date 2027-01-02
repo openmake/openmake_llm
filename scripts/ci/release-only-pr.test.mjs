@@ -83,6 +83,10 @@ test('출시 PR 에 다른 변경이 끼면 전체를 돌린다', () => {
 test('판이 오르지 않았거나 파일마다 다르면 전체를 돌린다', () => {
   full({ files: { 'CHANGELOG.md': 'only notes' } }, /판이 오르지 않았다/);
   full({ files: { ...release('1.1.0'), 'apps/web/package.json': release('1.2.0')['apps/web/package.json'] } }, /매니페스트와 판이 다르다: apps\/web\/package\.json/);
+  // 잠금 파일만 옛 판이거나, 그 안의 작업공간 하나만 다르다
+  full({ files: { ...release('1.1.0'), 'package-lock.json': lock('1.0.0') } }, /매니페스트와 판이 다르다: package-lock\.json/);
+  const oneOff = lock('1.1.0').replace('"apps/web":{"version":"1.1.0"}', '"apps/web":{"version":"1.2.0"}');
+  full({ files: { ...release('1.1.0'), 'package-lock.json': oneOff } }, /매니페스트와 판이 다르다: package-lock\.json 의 "apps\/web"/);
 });
 
 test('이름·자리·만든 쪽이 release-please 의 것이 아니면 전체를 돌린다', () => {

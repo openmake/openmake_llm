@@ -414,7 +414,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # 출시 PR 만 도는 확인. npm ci 는 잠금 파일과 각 package.json 의 판이 맞지 않으면 실패한다.
+  # 출시 PR 만 도는 확인. 판이 서로 맞는지는 Scope 의 판별이 이미 봤고, 여기서는 그 잠금 파일로 설치되는지까지 본다.
   release:
     name: Release PR checks
     needs: scope
