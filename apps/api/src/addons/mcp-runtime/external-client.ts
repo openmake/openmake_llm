@@ -39,7 +39,8 @@ import { createPinnedFetch, resolveOutboundUrl } from '../../security/ssrf-guard
 import { MCP_EXTERNAL_TOOL_LIMITS } from '../../config/timeouts';
 import { MCP_ELICITATION_ENABLED, MCP_IDEMPOTENCY_META_KEY } from '../../config/runtime-limits';
 import { getToolCallIdempotencyKey } from '../../utils/tool-call-context';
-import { unknownOutcomeNotice } from './call-outcome-prompt';
+import { timedOutNotice, unknownOutcomeNotice } from './call-outcome-prompt';
+import type { OnCall } from './external-call';
 import { isHttpCutAfterConnect } from './http-cut';
 import { dropHiddenArgs, sdkResultToMCPToolResult, sdkToolToMCPTool, type SDKCallToolResult, type SDKTool } from './tool-schema';
 import { offloadMediaBlocks } from './media-content';
@@ -330,7 +331,7 @@ export class ExternalMCPClient extends EventEmitter {
      * @param opts - 중단 신호(2026-10-22 R4) — 에이전트 작업 취소·시간 초과·lease 상실 시 SDK 요청을 끊는다
      * @returns MCPToolResult 형식의 실행 결과
      */
-    async callTool(name: string, args: Record<string, unknown>, opts?: { signal?: AbortSignal }): Promise<MCPToolResult> {
+    async callTool(name: string, args: Record<string, unknown>, opts?: { signal?: AbortSignal; onCall?: OnCall }): Promise<MCPToolResult> {
         if (!this.client || this.status !== 'connected') {
             return {
                 content: [{ type: 'text', text: `서버 "${this.config.name}"에 연결되어 있지 않습니다.` }],
@@ -351,6 +352,8 @@ export class ExternalMCPClient extends EventEmitter {
         // 연결이 끊기면 도구 목록도 비워지므로 부르기 전에 본다
         const readOnly = this.readOnlyTools.has(name);
         const sentBefore = this.callsSent;
+        const mayHaveRun = (): boolean => !readOnly && this.callsSent !== sentBefore;
+        opts?.onCall?.(mayHaveRun);
 
         try {
             const client = this.client;
@@ -372,18 +375,19 @@ export class ExternalMCPClient extends EventEmitter {
             // status 를 'error' 로 내려 supervisor.safeSpawn 의 liveness 가드가 다음
             // ensureUserServers 에서 이 client 를 evict → fresh respawn 하게 한다.
             // (이 표시가 없으면 status 는 'connected' 로 남아 도구가 영구 "Not connected".)
-            const mayHaveRun = !readOnly && this.callsSent !== sentBefore;
-            const unknown = () => [{ type: 'text' as const, text: unknownOutcomeNotice(`${this.config.name}::${name}`, message) }];
+            const unknown = (notice = unknownOutcomeNotice) => [{ type: 'text' as const, text: notice(`${this.config.name}::${name}`, message) }];
             if (isConnectionDeathError(message)) {
                 this.status = 'error';
                 this.lastError = message;
-                const connectionLost = mayHaveRun ? 'unknown' : 'safe';
+                const connectionLost = mayHaveRun() ? 'unknown' : 'safe';
                 logger.warn(`"${this.config.name}" 호출 중 연결 끊김(${name}, ${connectionLost}): ${message}`);
                 if (connectionLost === 'unknown') return { content: unknown(), isError: true, connectionLost };
                 return { content: [{ type: 'text', text: `도구 실행 오류 (${this.config.name}::${name}): ${message}` }], isError: true, connectionLost };
             }
             // HTTP 요청 하나가 끊긴 것 — 연결은 그대로 두고 다시 보내지 않는다
-            if (mayHaveRun && isHttpCutAfterConnect(error)) return { content: unknown(), isError: true };
+            if (mayHaveRun() && isHttpCutAfterConnect(error)) return { content: unknown(), isError: true };
+            // 시간이 다 된 것(SDK 의 상한, 입력을 기다리지 않을 때의 마감) — 부른 쪽이 끊은 것도 같은 코드라 뺀다
+            if (mayHaveRun() && !signal?.aborted && (error as { code?: unknown } | null)?.code === 'REQUEST_TIMEOUT') return { content: unknown(timedOutNotice), isError: true };
             return {
                 content: [{ type: 'text', text: `도구 실행 오류 (${this.config.name}::${name}): ${message}` }],
                 isError: true,
