@@ -11,6 +11,7 @@
 # ==============================================================================
 set -euo pipefail
 
+unset CDPATH   # 상대 경로로 불려도 cd 가 다른 곳의 같은 이름 폴더로 가지 않게
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly REPO_ROOT
 # shellcheck source=scripts/backups/backup-lib.sh

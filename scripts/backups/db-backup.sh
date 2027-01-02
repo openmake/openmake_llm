@@ -100,9 +100,10 @@ if ! grep -qx "$PG_CONTAINER" <<<"$(docker ps --format '{{.Names}}' 2>/dev/null)
     exit 2
 fi
 
+[[ "$BACKUP_DIR" == /* ]] || BACKUP_DIR="./$BACKUP_DIR"   # 만드는 폴더와 들어가는 폴더가 같게(CDPATH·이름이 - 로 시작)
 mkdir -p "$BACKUP_DIR"
 # 만들고 지우는 곳은 물리 절대 경로 하나다. 제어 문자가 든 경로는 값으로 넘기다 달라질 수 있어 받지 않는다
-BACKUP_DIR="$(cd -P "$BACKUP_DIR" >/dev/null && [[ "$PWD" != *[[:cntrl:]]* ]] && printf '%s' "$PWD")" \
+BACKUP_DIR="$(unset CDPATH; cd -P "$BACKUP_DIR" >/dev/null && [[ "$PWD" != *[[:cntrl:]]* ]] && printf '%s' "$PWD")" \
     || { log_err "백업 폴더를 쓸 수 없습니다(없거나 이름에 제어 문자가 있음)"; exit 1; }
 readonly BACKUP_DIR
 

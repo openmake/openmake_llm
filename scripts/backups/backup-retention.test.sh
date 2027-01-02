@@ -122,6 +122,15 @@ ODD="$TMP/odd
 for d in "$TMP/oddlink" "$ODD"; do ( BK="$d"; backup "" ) >/dev/null 2>&1 && odd="$odd+"; PRUNE_DIR="$d" prune 1 >/dev/null && odd="$odd+"; done
 eq "제어 문자가 든 폴더: 거절하고 아무 파일도 바꾸지 않는다" "${odd:-}|$(find "$TMP/odd" "$ODD" -type f | wc -l | tr -d ' ')" "|2"
 
+# CDPATH 쪽에 같은 이름의 폴더가 있어도 도는 곳의 폴더만 쓴다
+mkdir -p "$TMP/here/rel" "$TMP/there/rel"; for d in here there; do : > "$TMP/$d/rel/openmake_llm-20260101-000000.dump"; touch -t "$OLD" "$TMP/$d/rel/openmake_llm-20260101-000000.dump"; done
+( cd "$TMP/here" && export CDPATH="$TMP/there" && BK=rel backup "" )
+eq "CDPATH: 상대 폴더는 도는 곳에서 푼다" "$(find "$TMP/here/rel" -name '*-20260101-*' | wc -l | tr -d ' ')|$(find "$TMP/here/rel" -type f | wc -l | tr -d ' ')|$(find "$TMP/there" -type f | sed 's#.*/##')" "0|1|openmake_llm-20260101-000000.dump"
+
+seed_pre; mkdir -p "$TMP/there/scripts/backups"; printf 'BACKUP_KEEP_PRE_UPDATE=1\n' > "$TMP/there/.env"; printf 'BACKUP_KEEP_PRE_UPDATE=2\n' > "$REPO/.env"
+( cd "$REPO" && CDPATH="$TMP/there" BACKUP_DIR="$BK" bash scripts/backups/prune-update-backups.sh </dev/null >/dev/null 2>&1 ); rm -f "$REPO/.env"
+eq "CDPATH: 정리는 자기 설치 폴더의 .env 를 읽는다" "$(pre_left)" "67"
+
 # 이름과 경로 — 규칙에 정확히 맞는 일반 파일만, 확정한 폴더 안에서만
 seed_pre; : > "$TMP/victim.pre-update.dump"; : > "$TMP/outside"
 NL="$BK/openmake_llm-20250101-000000.pre-update.dump

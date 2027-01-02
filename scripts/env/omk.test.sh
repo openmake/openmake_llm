@@ -185,6 +185,7 @@ eq "정리: 도는 판을 확인하면 같은 폴더로 부른다" "$(pb 1 env_b
 eq "정리: 확인하지 못하면 지우지 않고 올리기는 성공" "$(pb 0 env_backup_prune pb "$PBD")" "0|"
 printf 'BACKUP_DIR=rel\n' > "$PB/.env"; mkdir -p "$TMP/caller/rel"
 eq "상대 경로는 부른 곳이 아니라 설치 폴더에서 푼다" "$(cd "$TMP/caller" && env_backup_fixed_dir pb)" "$(cd -P "$PB" && pwd -P)/rel"
+eq "CDPATH 쪽의 같은 이름 폴더로 가지 않는다" "$(cd "$TMP/caller" && export CDPATH="$TMP/caller" && env_backup_fixed_dir pb)|$(find "$TMP/caller/rel" | wc -l | tr -d ' ')" "$(cd -P "$PB" && pwd -P)/rel|1"
 mkdir -p "$TMP/elsewhere"; printf 'BACKUP_DIR=%s\n' "$TMP/elsewhere" > "$PB/.env"; PBO="$(env_backup_fixed_dir pb)"
 eq "밖의 폴더: 개수로 세는 이름을 쓰지 않는다" "$(pb 1 env_backup_pre_update pb "$PBO")" "0|backup 기간 1 $PBO"
 mv "$PB/scripts/backups/prune-update-backups.sh" "$TMP/prune.stub"; cp "$SCRIPT_DIR/../backups/"{backup-lib,prune-update-backups}.sh "$PB/scripts/backups/"
