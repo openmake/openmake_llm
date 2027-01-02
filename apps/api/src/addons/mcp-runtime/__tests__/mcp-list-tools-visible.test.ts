@@ -253,16 +253,68 @@ describe('막는 글자 안내 — 셸 규칙에 걸리는 인자가 있을 때�
         }
     });
 
-    it('아주 크거나 깊은 스키마는 다 보지 않고 모르는 것으로 둔다', () => {
-        const wide = obj(Object.fromEntries(Array.from({ length: MCP_TOOL_LISTING.SCHEMA_SCAN_MAX_SPOTS + 1 }, (_, i) => [`p${i}`, { type: 'integer' }])));
-        expect(scanForArg(wide, /cmd/)).toBe('maybe');
-        let deep: unknown = str;
-        for (let i = 0; i < 100_000; i++) deep = { type: 'array', items: deep };
-        expect(scanForArg(obj({ a: deep }), /cmd/)).toBe('maybe');
+    describe('훑는 양', () => {
+        /** 값을 읽은 횟수를 세는 대역 — 대기열에 넣으려면 먼저 읽어야 하므로 대기 수도 이 수를 넘지 못한다 */
+        const counted = <T extends object>(target: T, reads: { n: number }): T => new Proxy(target, {
+            get: (t, k, r) => { if (k !== 'length' && typeof k === 'string' && Object.hasOwn(t, k)) reads.n++; return Reflect.get(t, k, r); },
+        });
+        const wideObject = (n: number, name = 'p') => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${name}${i}`, { type: 'integer' }]));
+        const small = () => ({ spots: 50, chars: 1_000 });
+
+        it('남은 예산보다 긴 배열은 하나도 읽지 않는다', () => {
+            for (const key of ['anyOf', 'oneOf', 'allOf', 'items', 'prefixItems', 'type']) {
+                const reads = { n: 0 };
+                expect(scanForArg(obj({ a: { [key]: counted(Array.from({ length: 10_000 }, () => ({ type: 'integer' })), reads) } }), /cmd/, small())).toBe('maybe');
+                expect(reads.n).toBe(0);
+            }
+        });
+
+        it('객체는 예산만큼만 읽는다', () => {
+            for (const key of ['properties', 'patternProperties', 'dependentSchemas']) {
+                const reads = { n: 0 };
+                expect(scanForArg({ type: 'object', [key]: counted(wideObject(10_000), reads) }, /cmd/, small())).toBe('maybe');
+                expect(reads.n).toBeLessThanOrEqual(50);
+            }
+        });
+
+        it('겹겹이 넓은 스키마도 모두 합쳐 예산만큼만 읽는다', () => {
+            const reads = { n: 0 };
+            const fan = (depth: number): unknown => ({ anyOf: counted(Array.from({ length: 20 }, () => (depth ? fan(depth - 1) : { type: 'integer' })), reads) });
+            expect(scanForArg(obj({ a: fan(2) }), /cmd/, small())).toBe('maybe');
+            expect(reads.n).toBeLessThanOrEqual(50);
+        });
+
+        it('이름과 참조의 글자도 센다 — 긴 이름은 보지 않고, 긴 참조는 따라가지 않는다', () => {
+            const long = 'x'.repeat(2_000);
+            expect(scanForArg(obj({ [long]: str }), /cmd/, small())).toBe('maybe');
+            const reads = { n: 0 };
+            const loop: Record<string, unknown> = {};
+            loop.x = counted(loop, reads);
+            const at = (ref: string) => scanForArg({ ...obj({ a: { $ref: ref } }), $defs: loop }, /cmd/, small());
+            expect([at(`#/$defs${'/x'.repeat(1_000)}`), reads.n]).toEqual(['maybe', 0]);
+            expect([at(`#/$defs/x/none${'/x'.repeat(400)}`), reads.n]).toEqual(['maybe', 0]);
+            expect([at(`#/$defs/x${'/x'.repeat(10)}`) !== 'yes', reads.n]).toEqual([true, 10]);
+        });
+
+        it('예산 하나를 목록의 도구들이 함께 쓴다', () => {
+            const reads = { n: 0 };
+            const budget = small();
+            for (let i = 0; i < 20; i++) scanForArg({ type: 'object', properties: counted(wideObject(30), reads) }, /cmd/, budget);
+            expect([reads.n <= 50, budget.spots]).toEqual([true, 0]);
+            const wide = Array.from({ length: 50 }, (_, i) => tool(`w${i}`, obj(wideObject(1_000))));
+            expect(formatToolListing('s', [...wide, RUN]).split('\n')[0]).toBe(MAYBE);
+            expect(formatToolListing('s', [RUN, ...wide]).split('\n')[0]).toBe(SURE);
+        });
+
+        it('아주 깊은 스키마도 끝난다', () => {
+            let deep: unknown = str;
+            for (let i = 0; i < 100_000; i++) deep = { type: 'array', items: deep };
+            expect(scanForArg(obj({ a: deep }), /cmd/)).toBe('maybe');
+        });
     });
 
     it('안내까지 넣어도 상한을 넘지 않는다', () => {
-        const wide = tool('wide', obj(Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`cmd_${i}_${'x'.repeat(900)}`, str]))));
+        const wide = tool('wide', obj(Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`cmd_${i}_${'x'.repeat(500)}`, str]))));
         const fit = (pad: number) => formatToolListing('s', [{ ...RUN, description: 'd'.repeat(pad) }]);
         const edge = MCP_TOOL_LISTING.MAX_CHARS - fit(0).length;
         for (const out of [formatToolListing('s', [wide]), formatToolDetail('s', wide), fit(edge), fit(edge + 1)]) {

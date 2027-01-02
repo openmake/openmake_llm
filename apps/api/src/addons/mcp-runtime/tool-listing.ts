@@ -12,7 +12,7 @@
  */
 import { MCP_TOOL_LISTING, type ToolLineTier } from '../../config/mcp-tool-listing';
 import { SHELL_ARG_RULE } from '../../runtime-ports/tool-arg-rules';
-import { scanForArg } from './schema-arg-scan';
+import { newScanBudget, scanForArg } from './schema-arg-scan';
 import { firstLine, oneLine } from './server-text';
 import { TOOL_LISTING_PROMPT as P } from './tool-listing-prompt';
 
@@ -85,10 +85,12 @@ export function matchTools(tools: readonly ListedTool[], query: string): ListedT
 function shellArgNotice(tools: readonly ListedTool[]): string {
     if (!SHELL_ARG_RULE) return '';
     let found = false;
+    const budget = newScanBudget();
     for (const t of tools) {
-        const has = scanForArg(t.inputSchema, SHELL_ARG_RULE.keyRe);
+        const has = scanForArg(t.inputSchema, SHELL_ARG_RULE.keyRe, budget);
         if (has === 'yes') return `${P.shellArgs(SHELL_ARG_RULE.listed)}\n`;
         found ||= has === 'maybe';
+        if (budget.spots === 0) break;
     }
     return found ? `${P.shellArgsMaybe(SHELL_ARG_RULE.listed)}\n` : '';
 }
