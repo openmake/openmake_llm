@@ -19,6 +19,7 @@ import { isAdminRole, requireAuth } from '../../../runtime-ports/request-auth';
 import { McpServerDraftRepository, missingRequiredEnv } from '../data/mcp-server-draft-repository';
 import { classifyConnectError } from '../connect-error';
 import { getLifecycleSupervisor } from '../lifecycle-supervisor';
+import { releaseClock } from '../release-clock';
 import { assertNetworkPermitted, McpServerPermissionError } from '../server-network';
 import { createLogger } from '../../../utils/logger';
 import { auditMcpServerCreated, auditMcpIngestDenied } from './mcp-server-audit';
@@ -81,6 +82,7 @@ export function createMcpServerDraftRouter(pool: () => Pool = getPool): Router {
                 return;
             }
 
+            const since = releaseClock.now(); // 첫 조회 전
             const repository = new McpServerDraftRepository(pool());
             const draft = await repository.getById(req.params.id);
             if (!draft) {
@@ -172,7 +174,7 @@ export function createMcpServerDraftRouter(pool: () => Pool = getPool): Router {
                 const supervisor = getLifecycleSupervisor();
                 if (supervisor) {
                     try {
-                        await supervisor.spawnUserServer(approved.user_id, approved.id);
+                        await supervisor.spawnUserServer(approved.user_id, approved.id, since);
                         spawned = true;
                         logger.info(`approve 즉시 spawn 성공: ${approved.id}`);
                     } catch (e) {

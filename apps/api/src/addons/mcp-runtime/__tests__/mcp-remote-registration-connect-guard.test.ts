@@ -26,6 +26,7 @@ jest.mock('../../../auth', () => ({
     requireAuth: (req: { user?: unknown }, _res: unknown, next: () => void) => { req.user = { id: 'u-1', role: 'user' }; next(); },
 }));
 
+import { releaseClock } from '../release-clock';
 import express from 'express';
 import request from 'supertest';
 import { mcpOAuthRouter } from '../routes/mcp-oauth.routes';
@@ -58,16 +59,16 @@ function supervisorWith(status: string | null, enabled = false) {
 describe('supervisor.spawnUserServer — 승인 전 연결 차단', () => {
     it.each(['draft', 'archived', null])('%s 서버는 거절', async (status) => {
         const { sv, factory } = supervisorWith(status);
-        await expect(sv.spawnUserServer('u-1', 's-1')).rejects.toThrow(/^MCP_SERVER_NOT_APPROVED/);
+        await expect(sv.spawnUserServer('u-1', 's-1', releaseClock.now())).rejects.toThrow(/^MCP_SERVER_NOT_APPROVED/);
         expect(factory).not.toHaveBeenCalled();
     });
 
     it('active 서버는 켜져 있을 때만 띄운다', async () => {
         const off = supervisorWith('active');
-        await expect(off.sv.spawnUserServer('u-1', 's-1')).rejects.toMatchObject({ code: 'MCP_SERVER_DISABLED' });
+        await expect(off.sv.spawnUserServer('u-1', 's-1', releaseClock.now())).rejects.toMatchObject({ code: 'MCP_SERVER_DISABLED' });
         expect(off.factory).not.toHaveBeenCalled();
         const { sv, factory } = supervisorWith('active', true);
-        await sv.spawnUserServer('u-1', 's-1');
+        await sv.spawnUserServer('u-1', 's-1', releaseClock.now());
         expect(factory).toHaveBeenCalledTimes(1);
     });
 });

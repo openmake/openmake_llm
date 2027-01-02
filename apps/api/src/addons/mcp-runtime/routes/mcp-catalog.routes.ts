@@ -15,6 +15,8 @@ import { canStartStopServer } from './mcp-visibility';
 import { getUnifiedDatabase } from '../../../data/models/unified-database';
 import { getLifecycleSupervisor } from '../lifecycle-supervisor';
 import { getUnifiedMCPClient } from '../index';
+import { releaseClock } from '../release-clock';
+import { connectFailureFor, instanceNoteFor, startFailureTextFor } from '../connect-error-view';
 import { connectGlobalServer } from './mcp-global-connect';
 import { McpServerDisabledError } from '../server-disabled.error';
 import { createLogger } from '../../../utils/logger';
@@ -54,7 +56,8 @@ mcpCatalogRouter.get('/servers/:id/instances', requireAuth, asyncHandler(async (
     }
     const ownerId = server.user_id ?? actor.id;
     const instances = await repo.listInstances(ownerId);
-    res.json(success({ instances: instances.filter(i => i.mcp_server_id === server.id) }));
+    res.json(success({ instances: instances.filter(i => i.mcp_server_id === server.id)
+        .map(i => ({ ...i, last_error: instanceNoteFor(actor, server, i.status, i.last_error) })) }));
 }));
 
 // GET /api/mcp/servers/:id/metrics — Phase 5: aggregate instance metrics
@@ -74,7 +77,7 @@ mcpCatalogRouter.get('/servers/:id/metrics', requireAuth, asyncHandler(async (re
     }
     const ownerId = server.user_id ?? actor.id;
     const metrics = await repo.getServerInstanceMetrics(req.params.id, ownerId);
-    res.json(success({ metrics }));
+    res.json(success({ metrics: { ...metrics, lastErrorMessage: instanceNoteFor(actor, server, 'crashed', metrics.lastErrorMessage) } }));
 }));
 
 // POST /api/mcp/servers/:id/instances/health-check — Phase 5.2: pid 기반 alive 검증
@@ -112,6 +115,7 @@ mcpCatalogRouter.post('/servers/:id/start', requireAuth, asyncHandler(async (req
     const role = req.user?.role ?? 'user';
     const actor = { id: userId, role };
     const repo = new McpCatalogRepository(getUnifiedDatabase().getPool());
+    const since = releaseClock.now(); // 첫 조회 전 — 읽는 동안 해제된 서버를 띄우지 않는다
     const server = await repo.getServerById(req.params.id);
     if (!server) {
         res.status(404).json(notFound('서버'));
@@ -127,14 +131,14 @@ mcpCatalogRouter.post('/servers/:id/start', requireAuth, asyncHandler(async (req
     // → 500 + 전역 서버에 actor 명의 crashed 이력이 남았다(2026-08-25 noapi-google-search 실측).
     if (server.visibility === 'global') {
         try {
-            const status = await connectGlobalServer(server.id);
+            const status = await connectGlobalServer(server.id, since);
             logger.info(`start 성공(global) s=${server.id} actor=${actor.id}`);
             res.status(202).json(success({ status: status?.status ?? 'running' }));
         } catch (e) {
-            if (e instanceof AppError) throw e;
+            if (e instanceof AppError) throw connectFailureFor(actor, server, e);
             const msg = e instanceof Error ? e.message : String(e);
             logger.error(`start 실패(global) s=${server.id}: ${msg}`);
-            res.status(500).json({ ok: false, error: msg });
+            res.status(500).json({ ok: false, error: startFailureTextFor(actor, server, msg) });
         }
         return;
     }
@@ -146,15 +150,15 @@ mcpCatalogRouter.post('/servers/:id/start', requireAuth, asyncHandler(async (req
         return;
     }
     try {
-        await supervisor.spawnUserServer(ownerId, server.id);
+        await supervisor.spawnUserServer(ownerId, server.id, since);
         logger.info(`start 성공 s=${server.id} owner=${ownerId} actor=${actor.id}`);
         res.status(202).json(success({ status: 'running' }));
     } catch (e) {
-        if (e instanceof AppError) throw e;
+        if (e instanceof AppError) throw connectFailureFor(actor, server, e);
         const msg = e instanceof Error ? e.message : String(e);
         logger.error(`start 실패 s=${server.id}: ${msg}`);
         await repo.recordInstanceTransition(server.id, actor.id, 'crashed', undefined, msg).catch(() => { /* noop */ });
-        res.status(500).json({ ok: false, error: msg });
+        res.status(500).json({ ok: false, error: startFailureTextFor(actor, server, msg) });
     }
 }));
 

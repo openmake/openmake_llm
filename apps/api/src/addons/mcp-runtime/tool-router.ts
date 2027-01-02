@@ -408,7 +408,7 @@ export class ToolRouter implements ExternalToolDispatch {
         };
         let target = find();
         if (target && target.client.getStatus().status !== 'connected') {
-            await pool.remove(userId, target.entry.serverId);
+            await pool.remove(userId, target.entry.serverId, target.client);
             target = undefined;
         }
         if (!target && (own || !this.externalTools.has(name))) {
@@ -479,7 +479,7 @@ export class ToolRouter implements ExternalToolDispatch {
                     // 종료 감지보다 호출이 먼저 닿은 경우 — 빼고 새로 띄워 같은 서버로 1회만 재시도한다. 중단된 요청은 재시도하지 않는다.
                     if (result?.isError && !opts?.signal?.aborted && isConnectionDeathError(resultText(result))) {
                         logger.warn(`사용자 MCP 연결 끊김 — 재기동 후 재시도: ${name}`);
-                        await pool.remove(userId, target.entry.serverId);
+                        await pool.remove(userId, target.entry.serverId, target.client);
                         await this.ensureUserPool(userId, 'tool-retry');
                         const retry = findTarget();
                         if (retry && (bind || retry.entry.serverId === target.entry.serverId)) result = await callTarget(retry);

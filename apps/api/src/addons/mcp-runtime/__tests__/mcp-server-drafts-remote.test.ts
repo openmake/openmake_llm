@@ -47,6 +47,7 @@ jest.mock('../../../security/ssrf-guard', () => ({
 import express from 'express';
 import request from 'supertest';
 import type { Pool } from 'pg';
+import { releaseClock } from '../release-clock';
 import { createMcpServerDraftRouter } from '../routes/mcp-server-drafts.routes';
 import { resetConfig } from '../../../config/env';
 import { buildRemoteRegistrationMeta } from '../../../services/extensions/remote-mcp-registration';
@@ -91,12 +92,13 @@ afterAll(() => {
 
 describe('POST /:id/approve — 원격 관리 등록', () => {
     it('통과 — 활성화하고 곧바로 연결한다(로그인 없는 서버는 로그인을 묻지 않는다)', async () => {
-        getById.mockResolvedValue(remoteDraft());
+        const since = releaseClock.now();
+        getById.mockImplementationOnce(async () => { releaseClock.release('d-1'); return remoteDraft(); }); // 읽는 동안의 해제도 보이게 첫 조회 전 번호를 넘긴다
         const res = await post();
         expect(res.status).toBe(200);
         expect(res.body).toEqual({ success: true, data: expect.objectContaining({ id: 'd-1' }), spawned: true });
         expect(approve).toHaveBeenCalledTimes(1);
-        expect(spawnUserServer).toHaveBeenCalledWith('owner-1', 'd-1');
+        expect(spawnUserServer).toHaveBeenCalledWith('owner-1', 'd-1', since);
         expect(mockValidate).toHaveBeenCalledWith(URL_OK);
     });
 

@@ -17,7 +17,7 @@ import en from '../../apps/web/messages/en.json';
 import ja from '../../apps/web/messages/ja.json';
 import zh from '../../apps/web/messages/zh.json';
 import de from '../../apps/web/messages/de.json';
-import { RUNNER_CACHE_REPAIRED_NOTE, instanceNoteView } from '../../apps/web/addons/mcp-runtime/instance-note';
+import { RUNNER_CACHE_REPAIRED_NOTE, failureCodeOf, instanceNoteView } from '../../apps/web/addons/mcp-runtime/instance-note';
 import { McpInstancesPanel } from '../../apps/web/addons/mcp-runtime/components/mcp-instances-panel';
 
 const API = join(process.cwd(), 'apps/api/src/addons/mcp-runtime'); // run-tests.mjs 가 저장소 루트를 cwd 로 준다
@@ -40,6 +40,11 @@ test('instanceNoteView — crashed 만 오류, 고친 기록은 문구 열쇠', 
   assert.equal(instanceNoteView('starting', `${RUNNER_CACHE_REPAIRED_NOTE}x`).messageKey, null);
   // crashed 행에 같은 글이 붙어도 오류 색은 유지한다(문구만 바꾼다)
   assert.deepEqual(instanceNoteView('crashed', `${RUNNER_CACHE_REPAIRED_NOTE}: npx=abc`), { error: true, messageKey: 'runnerCacheRepaired' });
+});
+
+test('failureCodeOf — 코드만 온 실패만 코드로 읽는다', () => {
+  assert.equal(failureCodeOf('[process_exited]'), 'process_exited');
+  for (const note of ['[timeout] too slow', 'exit code=1', '']) assert.equal(failureCodeOf(note), null);
 });
 
 test('5개 언어 모두 문구가 있다', () => {
