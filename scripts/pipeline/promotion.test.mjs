@@ -243,6 +243,25 @@ test('a failed promotion is replaced only when dev has something newer', () => w
     }
 }));
 
+// 나뉜 CI 작업이 러너를 받지 못하면 모으는 작업은 돌아서 실패한다 — 그 실행은 시작하지 못한 것이 아니라 실패다.
+test('jobs that got no runner count as a failure once the gate job ran and failed', () => withRepo(async ({ main, x, y, hub, pinned }) => {
+    const starved = name => ({ name, conclusion: 'cancelled', steps: [] });
+    const waiting = [{ name: 'Jest', conclusion: 'success', steps: [{}] }, starved('DB Tests'), starved('Build · Web · Lint · Eval')];
+    const gateFailed = [...waiting, { name: REQUIRED, conclusion: 'failure', steps: [{}] }];
+    const run = async (dev, jobs) => {
+        const github = hub({ main, dev, devChecks: { [x]: 'success', [y]: null }, ...pinned(x), checks: { 'ci.yml': 'failure' }, mergeable: { 7: 'blocked' }, jobs });
+        await github.run();
+        assert.equal(github.state.merged, undefined);
+        return github;
+    };
+    const newer = await run(y, gateFailed);
+    assert.deepEqual(newer.open('main'), [`promote/${y}`]);
+    assert.match(newer.state.comment, /failed/);
+    assert.deepEqual((await run(x, gateFailed)).writes, []);
+    // 모으는 작업도 러너를 받지 못했으면 아직 안 돈 것이다 — 새 dev 커밋이 있어도 닫지 않고 기다린다.
+    assert.deepEqual((await run(y, [...waiting, starved(REQUIRED)])).writes, []);
+}));
+
 test('code that only main has goes back to dev through one sync PR before promoting', () => withRepo(async ({ commit, x, y, hub, pinned }) => {
     const main = commit('main', 'hotfix.js', 'x');
     for (const start of [{}, pinned(x)]) {
