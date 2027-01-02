@@ -9,6 +9,11 @@ it.each(['ko', 'en', 'ja', 'zh', 'es', 'de', 'fr'])('앞 답에 붙은 %s 안내
     }
 });
 
+it('답이 앞에서 같은 글을 옮겨 적었으면 끝에 붙은 것만 뺀다', () => {
+    const notice = getOutputLimitNotice('length', 'ko');
+    expect(withoutLimitNotices([{ role: 'assistant', content: `안내는 "${notice}" 입니다\n\n${notice}` }])?.[0].content).toBe(`안내는 "${notice}" 입니다`);
+});
+
 it('사용자의 글과 보통 답은 그대로다', () => {
     const history = [{ role: 'user', content: getOutputLimitNotice('length', 'ko') }, { role: 'assistant', content: '보통 답 ' }];
     expect(withoutLimitNotices(history)).toEqual(history);

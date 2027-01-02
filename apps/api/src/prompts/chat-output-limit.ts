@@ -69,6 +69,8 @@ export function withoutLimitNotices<T extends { role: string; content: string }>
     return history?.map((m) => {
         if (m.role !== 'assistant' || typeof m.content !== 'string') return m;
         const notice = ALL_NOTICES.find((n) => m.content.includes(n));
-        return notice ? { ...m, content: m.content.replace(notice, '').trimEnd() } : m;
+        if (!notice) return m;
+        const at = m.content.lastIndexOf(notice); // 서버가 붙인 것은 끝의 것이다 — 답이 앞에서 같은 글을 옮겼으면 남긴다
+        return { ...m, content: (m.content.slice(0, at) + m.content.slice(at + notice.length)).trimEnd() };
     });
 }

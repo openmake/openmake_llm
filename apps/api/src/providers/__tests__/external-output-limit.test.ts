@@ -81,3 +81,43 @@ it('사용자가 중지한 것은 길이로 끝난 것이 아니다', async () =
     const out = await compat().streamChat({ messages: [{ role: 'user', content: 'q' }], modelId: 'm', abortSignal: stop.signal }, {});
     expect([out.finishReason, out.usage.ended_by]).toEqual(['aborted', undefined]);
 });
+
+describe('길이로 끝난 외부 답의 추론 태그', () => {
+    const done = (finish: string) => sse({ id: 'x', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [{ index: 0, delta: {}, finish_reason: finish }] }) + 'data: [DONE]\n\n';
+    const answer = async (text: string, finish: string) => {
+        const stop = new AbortController();
+        lines = (i) => (i === 0 ? delta({ content: text }) + done(finish) : '');
+        const out = await compat().streamChat({ messages: [{ role: 'user', content: 'q' }], modelId: 'm', abortSignal: stop.signal }, {});
+        return out.content;
+    };
+    it.each([
+        ['닫히지 않은 태그부터 뺀다', '앞 답\n<think>생각하는', 'length', '앞 답'],
+        ['추론만 왔으면 비운다', '<think>생각하는', 'length', ''],
+        ['닫힌 뒤 다시 연 것만 뺀다', '<think>가</think>답 <think>나', 'length', '<think>가</think>답'],
+        ['닫힌 태그는 그대로', '<think>가</think>답', 'length', '<think>가</think>답'],
+        ['코드로 적은 태그는 그대로', '태그는 `<think>` 입니다', 'length', '태그는 `<think>` 입니다'],
+        ['끝까지 온 답은 그대로', '앞 답\n<think>생각하는', 'stop', '앞 답\n<think>생각하는'],
+    ])('%s', async (_name, text, finish, expected) => { expect(await answer(text, finish)).toBe(expected); });
+
+    it('공통 상한이 끝낸 답도 같다', async () => {
+        MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS = 30;
+        lines = (i) => delta({ content: i === 0 ? '앞 답 <think>' : `생각 ${i} ` });
+        const out = await compat().streamChat({ messages: [{ role: 'user', content: 'q' }], modelId: 'm' }, {});
+        expect([out.finishReason, out.content]).toEqual(['length', '앞 답']);
+    });
+});
+
+it('ChatGPT — 길이로 끝나면 완료가 확인된 호출만 온전하다', async () => {
+    const added = (id: string) => sse({ type: 'response.output_item.added', item: { type: 'function_call', id, call_id: `c-${id}`, name: 't', arguments: '' } });
+    const args = (id: string, d: string) => sse({ type: 'response.function_call_arguments.delta', item_id: id, delta: d });
+    const all = (reason: string | null) => added('a') + added('b') + args('a', '{"q":1}') + args('b', '{"q":2}')
+        + sse({ type: 'response.output_item.done', item: { type: 'function_call', id: 'b', call_id: 'c-b', name: 't', arguments: '{"q":2}' } })
+        + sse({ type: reason ? 'response.incomplete' : 'response.completed', response: { usage: { input_tokens: 1, output_tokens: 1 }, ...(reason && { incomplete_details: { reason } }) } }) + 'data: [DONE]\n\n';
+    const invalid = async (reason: string | null) => {
+        lines = (i) => (i === 0 ? all(reason) : '');
+        const out = await oauth().streamChat({ messages: [{ role: 'user', content: 'q' }], modelId: 'm', tools }, {});
+        return out.toolCalls?.map((c) => [c.id, c.argumentsInvalid === true]);
+    };
+    expect(await invalid('max_output_tokens')).toEqual([['c-a', true], ['c-b', false]]);
+    expect(await invalid(null)).toEqual([['c-a', false], ['c-b', false]]);
+});

@@ -22,6 +22,11 @@ describe('요청에 싣는 출력 상한', () => {
         ['문맥에 남은 자리가 더 작으면 그만큼만', undefined, { ...at, inputTokens: (): number => 130_000 }, 200_000 - 1024 - 162_500],
         ['부른 쪽의 값도 남은 자리까지만', { num_predict: 38_000 }, { ...at, inputTokens: (): number => 130_000 }, 200_000 - 1024 - 162_500],
         ['남은 자리를 장담할 수 없을 만큼 길면 모델을 고를 때 남겨 둔 몫만', undefined, { ...at, inputTokens: (): number => 170_000 }, 16_384],
+        ['남은 자리가 최소값과 같으면 그만큼', undefined, { ...at, inputTokens: (): number => 200_000 - 1024 - 4096 }, 4096],
+        ['남은 자리가 최소값보다 작으면 싣지 않는다', undefined, { ...at, inputTokens: (): number => 200_000 - 1024 - 4095 }, undefined],
+        ['남은 자리가 없어도 싣지 않는다', undefined, { ...at, inputTokens: (): number => 300_000 }, undefined],
+        ['부른 쪽의 값이 그 자리보다 커도 싣지 않는다', { num_predict: 8_000, temperature: 0.1 }, { ...at, inputTokens: (): number => 196_000 }, undefined],
+        ['부른 쪽의 값이 그 자리에 들어가면 그대로', { num_predict: 500 }, { ...at, inputTokens: (): number => 196_000 }, 500],
         ['그때도 더 작은 값은 그대로', { num_predict: 500 }, { ...at, inputTokens: (): number => 170_000 }, 500],
     ] as const)('%s', (_name, options, p, expected) => {
         const out = withOutputCap(options, p);
@@ -139,12 +144,44 @@ describe('상한 없이 나가는 길이 없다', () => {
         expect(read('llm/client.ts')).toMatch(/withOutputCap\(/);
         expect(read('llm/client.ts')).toMatch(/createCallLimiter\(/);
     });
+    /**
+     * 시간 상한만 걸리는 길 — 출력 길이를 적지 않는 곳이다. 문맥을 아는 내부 모델이면 LLMClient 가 상한을 채우고, 흘려 받으면 받으면서 센다.
+     * 외부 모델이나 문맥을 모르는 모델(문맥에 남은 자리가 거의 없을 때도)에 한 번에 받으면 길이는 상류의 한도에 맡기고 시간만 본다.
+     */
+    it('시간 상한만 걸릴 수 있는 길은 정해져 있다', () => {
+        const count = (f: string, what: RegExp): number => (read(f).match(what) ?? []).length;
+        expect(files.filter((f) => count(f, /\b(\w*[cC]lient|llm)\.chat\(/g) > count(f, /num_predict/g)).sort()).toEqual([
+            'addons/deep-research/chat-with-timeout.ts',
+            'addons/deep-research/report-generator.ts',
+            'addons/discussion/strategy.ts',
+            'addons/skill-runtime/skill-creator.ts',
+            'agents/git-ingest/catalog-translator.ts',
+            'agents/git-ingest/skill-rewriter.ts',
+            'scripts/label-tail-shadow.ts',
+            'services/agent-task/goal-judge.ts',
+            'services/agent-task/subagent.ts',
+            'services/chat-service/memory-extraction.ts',
+            'services/code-review/reviewer.ts',
+            'services/plan-mode/planner.ts',
+            'services/replay/replay-runner.ts',
+            'services/security-review/analyzer.ts',
+        ]);
+    });
     it('기능 호출(callJson)로 대화 모델을 부르는 곳은 출력 길이와 제한 시간을 적어 보낸다', () => {
         const callers = files.filter((f) => /\bcallJson\b/.test(read(f)) && /\bmessages: /.test(read(f)));
         expect(callers.length).toBeGreaterThan(2);
         expect(callers.filter((f) => !/max_tokens: /.test(read(f)) || !/timeoutMs: /.test(read(f)))).toEqual([]);
     });
     it.each(SHORT)('%s 는 출력 길이를 적어 보낸다', (f) => { expect(read(f)).toMatch(/max_tokens: /); });
+});
+
+it('살펴보는 길이를 줄이면 토막의 길이도 함께 준다 — 처음과 끝만 같은 글은 되풀이가 아니다', () => {
+    MODEL_CALL_LIMITS.REPETITION_CHARS = 1_000;
+    const run = (text: string) => { const limiter = createCallLimiter({ model: 'm' }); limiter.note({ content: text }); limiter.dispose(); return limiter.end(); };
+    const edge = '같은 머리글과 꼬리글 '.repeat(8).slice(0, 64);
+    const middle = Array.from({ length: 300 }, (_, i) => `${i}번 `).join('').slice(0, 1_000 - 128);
+    expect(run(edge + middle + edge)).toBeUndefined();
+    expect(run('되풀이되는 토막 하나 '.repeat(100).slice(0, 1_000))).toBe('repetition');
 });
 
 describe('환경 변수로 정한 되풀이 길이', () => {

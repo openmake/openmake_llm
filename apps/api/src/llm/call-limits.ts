@@ -25,8 +25,10 @@ const INPUT_ESTIMATE_SCALE = 1.25;
 
 /**
  * PURE: 요청에 실을 출력 상한 — 부른 쪽의 값, 공통 상한, 문맥에 남은 자리 가운데 가장 작은 것.
- * 입력이 아주 길어 남은 자리를 장담할 수 없으면, 모델을 고를 때 출력 몫으로 남겨 둔 만큼(MODEL_POOL_CONFIG)은 청한다.
- * 외부 공급자에는 모델마다 받는 한도가 달라 부른 쪽이 정한 값만 줄이고, 정하지 않았으면 받으면서 어림한다(createCallLimiter). 문맥을 모르는 모델도 같다.
+ * 남은 자리가 출력 최소값(MODEL_POOL_CONFIG.minOutputTokens)보다 작으면 싣지 않는다 — 남은 자리보다 큰 값을 청하지 않고, 받으면서 센다(createCallLimiter).
+ * 외부 공급자에는 모델마다 받는 한도가 달라 부른 쪽이 정한 값만 줄이고, 정하지 않았으면 받으면서 센다. 문맥을 모르는 모델도 같다.
+ *
+ * **시간 상한만 걸리는 길**: 싣지 않은 호출을 한 번에 받으면 셀 조각이 없어 길이는 상류의 한도에 맡긴다.
  */
 export function withOutputCap(
     options: ModelOptions | undefined, p: { external: boolean; contextTokens: number | undefined; inputTokens: () => number },
@@ -36,8 +38,10 @@ export function withOutputCap(
     const asked = options?.num_predict;
     const known = !p.external && p.contextTokens ? p.contextTokens : undefined;
     if (known === undefined && asked === undefined) return options;
-    const most = Math.min(asked ?? cap, cap, known === undefined ? Infinity : roomFor(known, p.inputTokens()));
-    return most === asked ? options : { ...options, num_predict: most };
+    const room = known === undefined ? Infinity : roomFor(known, p.inputTokens());
+    const most = Math.min(asked ?? cap, cap, room);
+    if (most === asked) return options;
+    return { ...options, num_predict: most === room && room < MODEL_POOL_CONFIG.minOutputTokens ? undefined : most };
 }
 
 /** PURE: 요청에 항상 상한을 싣는 공급자의 값 — 공통 상한까지만 */
@@ -53,12 +57,11 @@ function roomFor(contextTokens: number, inputTokens: number): number {
     return Math.floor(Math.max(
         left - inputTokens * INPUT_ESTIMATE_SCALE,
         Math.min(left - inputTokens, MODEL_POOL_CONFIG.routingMaxTokensDefault),
-        MODEL_POOL_CONFIG.minOutputTokens,
     ));
 }
 
 /**
- * PURE: 글의 출력 토큰 어림 — 조각을 어떻게 나눠 받았든 같다. 상류가 사용량을 주기 전이나 주지 않을 때 쓴다.
+ * PURE: 글의 출력 토큰 어림 — 조각의 경계에 걸친 빈칸만큼은 나눠 받은 방식에 따라 다르다. 상류가 사용량을 주기 전이나 주지 않을 때 쓴다.
  * 한글·한자·가나는 글자마다 0.6, 로마자·숫자·기호는 0.25, 나머지는 0.5 로 세고 이어진 빈칸은 하나로 본다.
  */
 export function roughOutputTokens(text: string): number {
@@ -71,6 +74,8 @@ export function roughOutputTokens(text: string): number {
 }
 
 const KEY_CHARS = 64;
+/** 살펴보는 길이 안에서 토막이 적어도 이만큼 이어져야 되풀이로 본다 */
+const MIN_REPEATS = 4;
 
 /** PURE: 글의 끝 `span` 자가 `maxPeriod` 자 이하 토막의 똑같은 되풀이인가 — 그러면 토막의 길이. 한 글자라도 다르면(번호가 늘어나는 표 등) 아니다. */
 export function repeatedTailPeriod(text: string, span: number, maxPeriod: number): number | null {
@@ -132,7 +137,7 @@ export function createCallLimiter(p: { model: string; signal?: AbortSignal; maxM
         if (tail.text.length < span || tail.unchecked < span / 10) return false;
         tail.unchecked = 0;
         tail.text = tail.text.slice(-span);
-        return repeatedTailPeriod(tail.text, span, MODEL_CALL_LIMITS.REPETITION_MAX_PERIOD_CHARS) !== null;
+        return repeatedTailPeriod(tail.text, span, Math.min(MODEL_CALL_LIMITS.REPETITION_MAX_PERIOD_CHARS, Math.floor(span / MIN_REPEATS))) !== null;
     };
 
     return {

@@ -520,7 +520,8 @@ export async function runExternalStream(
         // (CLAUDE.md "추론만 나온 턴" — 종전 최후 수단은 깨진 추론이 답변으로 저장됐다). 붙일 결정적 답(미디어·통합 블록·산출물·도구 답변)도
         // 없으면 정해진 안내문을 본문으로 보내고 기록에 EMPTY_ANSWER 로 남긴다. 추론은 thinking 채널에만 남는다.
         const hasDeterministicAnswer = hasDeterministicAnswerOf(state);
-        if (!result.content?.trim() && !result.toolCalls?.length && !hasDeterministicAnswer) {
+        // 길이로 끝난 API 답은 비어 있어도 그대로 둔다 — finish_reason 이 알린다(채팅은 위에서 까닭이 붙었다).
+        if (!endedBy && !result.content?.trim() && !result.toolCalls?.length && !hasDeterministicAnswer) {
             // 선택적 도구 턴이 기존 재질문 1회 뒤에도 확정된 빈 stop 이면 안내문 대신 내부 전환(외부 하네스 P1) — 안내문·완료 기록 전에 정한다
             const routeErr = toolRouter.emptyStop(result, 'final', false);
             if (routeErr) throw routeErr;

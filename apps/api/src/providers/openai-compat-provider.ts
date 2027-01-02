@@ -18,6 +18,7 @@ import { guardedProviderFetch } from '../llm/execution-policy';
  */
 import { cappedMaxTokens, createCallLimiter, limitMetrics, noAnswerInTime } from '../llm/call-limits';
 import { deltaParts } from '../llm/stream-delta';
+import { withoutUnfinishedReasoning } from '../llm/reasoning-tag-parser';
 import OpenAI from 'openai';
 import {
     IProvider,
@@ -565,7 +566,7 @@ export class OpenAICompatProvider implements IProvider {
             callbacks.onUsage?.(usage);
 
             return {
-                content,
+                content: !aborted && (limitedBy || upstreamFinishReason === 'length') ? withoutUnfinishedReasoning(content) : content,
                 ...(toolCalls.length > 0 ? { toolCalls } : {}),
                 ...(reasoningDetails.length > 0 ? { reasoningDetails } : {}),
                 ...(upstreamFinishReason ? { upstreamFinishReason } : { endedEarly: true }),

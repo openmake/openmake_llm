@@ -7,6 +7,14 @@ const settled = jest.fn();
 const cost = jest.fn();
 const metric = jest.fn();
 let context: number | undefined;
+const tallied = { note: jest.fn(), end: jest.fn() };
+jest.mock('../stream-tally', () => {
+    const actual = jest.requireActual('../stream-tally') as typeof import('../stream-tally');
+    return { ...actual, createStreamTally: (p: { model: string }) => {
+        const tally = actual.createStreamTally(p);
+        return { ...tally, note: (...a: Parameters<typeof tally.note>) => { tallied.note(...a); tally.note(...a); }, end: (how: 'cut') => { tallied.end(how); tally.end(how); } };
+    } };
+});
 jest.mock('../user-quota', () => ({ reserveUserQuota: async () => ({ id: 1 }), settleUserQuota: async (_r: unknown, tokens: number) => { settled(tokens); } }));
 jest.mock('../request-metrics', () => ({ recordLlmRequestMetric: (row: unknown) => metric(row), classifyLlmError: () => 'unknown' }));
 jest.mock('../../services/cost/cost-ledger-service', () => ({ recordLlmCost: jest.fn(async (row: unknown) => { cost(row); return 0; }) }));
@@ -46,6 +54,7 @@ describe.each([['흘려 받는', true], ['한 번에 받는', false]])('%s 요�
         ['더 큰 값은 상한까지', { num_predict: 90_000 }, 200_000, 40_000],
         ['더 작은 값은 그대로', { num_predict: 300 }, 200_000, 300],
         ['문맥을 모르면 싣지 않는다', undefined, undefined, undefined],
+        ['남은 자리가 거의 없으면 싣지 않는다', undefined, 1_500, undefined],
     ])('%s', async (_what, options, known, expected) => {
         context = known;
         await ask(options, stream);
@@ -76,4 +85,51 @@ it('상한으로 끝낸 호출의 어림은 수치 행에만 적는다 — 한�
     expect(metric.mock.calls[0][0]).toMatchObject({ completionTokens: out.metrics?.estimated_output_tokens, finishReason: 'length' });
     expect(settled.mock.calls).toEqual([[0]]);
     expect(cost.mock.calls.filter(([row]) => (row as { completionTokens: number }).completionTokens > 0)).toEqual([]);
+});
+
+describe('받은 양의 기록은 어떻게 끝나도 한 번만 맺는다', () => {
+    const endless = (res: ServerResponse): void => {
+        let i = 0;
+        const timer = setInterval(() => { res.write(sse({ content: `글 ${i++} ` })); }, 2);
+        res.on('close', () => clearInterval(timer));
+    };
+    const chat = (extra: Record<string, unknown> = {}) => new LLMClient({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, model: 'm', timeout: 10_000 })
+        .chat([{ role: 'user', content: 'q' }], undefined, () => undefined, extra).then((r) => r.metrics?.finish_reason ?? (r.aborted ? 'aborted' : 'stop'), (e: { code?: string }) => e.code);
+
+    it('길이 상한 — 조각마다 세고, 상한에서 끝난 답이다', async () => {
+        MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS = 30;
+        answer = endless;
+        expect(await chat()).toBe('length');
+        expect(tallied.end.mock.calls).toEqual([['cut']]);
+        expect(tallied.note.mock.calls.length).toBeGreaterThan(20);
+        expect(metric).toHaveBeenCalledTimes(1);
+    });
+
+    it('정상으로 끝난 답', async () => {
+        expect(await chat()).toBe('stop');
+        expect(tallied.end.mock.calls).toEqual([['complete']]);
+    });
+
+    it('아무것도 오지 않아 시간 상한에 닿은 호출', async () => {
+        MODEL_CALL_LIMITS.MAX_MS = 100;
+        answer = () => undefined;
+        expect(await chat()).toBe('UPSTREAM_TIMEOUT');
+        expect(tallied.end.mock.calls).toEqual([['cut']]);
+        expect(metric).toHaveBeenCalledTimes(1);
+    });
+
+    it('사용자가 중지한 호출 — 받은 만큼의 어림이 수치 행에 남는다', async () => {
+        answer = endless;
+        const stop = new AbortController();
+        setTimeout(() => stop.abort(), 80);
+        expect(await chat({ signal: stop.signal })).toBe('aborted');
+        expect(tallied.end.mock.calls).toEqual([['cut']]);
+        expect(metric.mock.calls.map(([row]) => [(row as { finishReason: string }).finishReason, (row as { completionTokens: number }).completionTokens > 3])).toEqual([['aborted', true]]);
+    });
+
+    it('조용해진 호출 — 무응답 감시가 끊는다', async () => {
+        answer = (res) => { res.write(sse({ content: '앞부분' })); };
+        expect(await chat({ stall: { firstChunkMs: 100, idleMs: 100 } })).toBe('UPSTREAM_TIMEOUT');
+        expect(tallied.end.mock.calls).toEqual([['cut']]);
+    });
 });

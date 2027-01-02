@@ -309,7 +309,7 @@ export class ResponsesStreamCollector {
         const toolCalls: NonNullable<ChatStreamResult['toolCalls']> = [];
         for (const buf of this.toolBuffers.values()) {
             let args: unknown = {};
-            let invalid = this.finishReason === 'length' && !buf.jsonBuffer; // 인자가 오기 전에 출력 상한에 닿았다
+            let invalid = this.finishReason === 'length' && !buf.done; // 길이로 끝났으면 완료가 확인된 호출만 쓴다 — 인자가 읽혀도 더 올 것이 있었다
             try {
                 args = buf.jsonBuffer ? JSON.parse(buf.jsonBuffer) : {};
             } catch {
