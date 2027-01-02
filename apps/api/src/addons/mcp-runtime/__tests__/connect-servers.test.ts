@@ -37,7 +37,7 @@ beforeEach(() => {
 it('켜 둔 자기 서버만 띄운다', async () => {
     spawnUserServer.mockResolvedValue(undefined);
     mockOwned.push(server('on'), server('off', { enabled: false }), server('draft', { status: 'draft' }));
-    await mcpToolRuntime.connectServers!('u1', ['on', 'off', 'draft', 'not-mine']);
+    await mcpToolRuntime.connectServers!('u1', ['on', 'off', 'draft', 'not-mine'], 0);
     expect(spawnUserServer.mock.calls).toEqual([['u1', 'on', expect.any(Number)]]);
 });
 
@@ -56,8 +56,8 @@ it('띄우는 동안 연결 중, 다시 띄우면 앞 시도가 끝나도 연결
     spawnUserServer.mockImplementation(() => new Promise<void>((resolve) => { finish.push(resolve); }));
     mockOwned.push(server('s'));
     expect(await state('s')).toBe('off');
-    await mcpToolRuntime.connectServers!('u1', ['s']);
-    await mcpToolRuntime.connectServers!('u1', ['s']);
+    await mcpToolRuntime.connectServers!('u1', ['s'], 0);
+    await mcpToolRuntime.connectServers!('u1', ['s'], 0);
     expect([finish.length, await state('s')]).toEqual([2, 'connecting']);
     finish[0]();
     await settled();
@@ -71,7 +71,7 @@ it('띄우는 동안 연결 중, 다시 띄우면 앞 시도가 끝나도 연결
 it('띄우지 못해도 던지지 않고, 사유는 연결 기록에서 읽는다', async () => {
     spawnUserServer.mockRejectedValue(new Error('spawn failed'));
     mockOwned.push(server('s'));
-    await mcpToolRuntime.connectServers!('u1', ['s']);
+    await mcpToolRuntime.connectServers!('u1', ['s'], 0);
     await settled();
     mockErrors.set('s', { message: 'spawn failed' });
     expect(await mcpToolRuntime.describeServers!('u1', ['s'])).toEqual([{ id: 's', name: 's', state: 'failed', errorCode: 'unknown', error: 'spawn failed' }]);
@@ -81,7 +81,7 @@ it('띄우지 못해도 던지지 않고, 사유는 연결 기록에서 읽는�
 
 it('supervisor 가 아직 없으면(부팅 직후) 조용히 지나간다', async () => {
     supervisorPresent = false;
-    await expect(mcpToolRuntime.connectServers!('u1', ['s'])).resolves.toBeUndefined();
+    await expect(mcpToolRuntime.connectServers!('u1', ['s'], 0)).resolves.toBeUndefined();
     expect(spawnUserServer).not.toHaveBeenCalled();
 });
 

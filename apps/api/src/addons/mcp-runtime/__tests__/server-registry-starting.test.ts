@@ -21,6 +21,7 @@ jest.mock('../external-client', () => ({
     }),
 }));
 
+import { releaseClock } from '../release-clock';
 import { MCPServerRegistry } from '../server-registry';
 import type { MCPServerConfig } from '../../../tool-contract/types';
 
@@ -35,7 +36,7 @@ beforeEach(() => { clients.length = 0; });
 describe('MCPServerRegistry — 시작 중', () => {
     it('두 번째 연결은 진행 중인 시작을 함께 기다린다', async () => {
         const { registry, tools } = setup();
-        const both = [registry.connectServer('g', config), registry.connectServer('g', config)];
+        const both = [registry.connectServer('g', config, releaseClock.now()), registry.connectServer('g', config, releaseClock.now())];
         await tick();
         expect(registry.getStarting('g')).toEqual({ phase: 'starting', startedAt: expect.any(String) });
         clients[0].finish();
@@ -46,29 +47,29 @@ describe('MCPServerRegistry — 시작 중', () => {
 
     it('연결된 뒤의 연결은 새로 시작한다', async () => {
         const { registry } = setup();
-        const first = registry.connectServer('g', config); await tick(); clients[0].finish(); await first;
-        const again = registry.connectServer('g', config); await tick(); clients[1].finish(); await again;
+        const first = registry.connectServer('g', config, releaseClock.now()); await tick(); clients[0].finish(); await first;
+        const again = registry.connectServer('g', config, releaseClock.now()); await tick(); clients[1].finish(); await again;
         expect([clients.length, clients[0].disconnect.mock.calls.length]).toEqual([2, 1]);
     });
 
     it('실패는 기다리던 둘 모두에게 가고, 다시 시작하는 동안 그 까닭을 안다', async () => {
         const { registry } = setup();
-        const both = Promise.allSettled([registry.connectServer('g', config), registry.connectServer('g', config)]);
+        const both = Promise.allSettled([registry.connectServer('g', config, releaseClock.now()), registry.connectServer('g', config, releaseClock.now())]);
         await tick(); clients[0].finish(new Error('boom'));
         expect((await both).map((r) => r.status)).toEqual(['rejected', 'rejected']);
         expect(registry.getStarting('g')).toBeUndefined();
-        const again = registry.connectServer('g', config); await tick();
+        const again = registry.connectServer('g', config, releaseClock.now()); await tick();
         expect(registry.getStarting('g')).toMatchObject({ previousError: 'boom' });
         clients[1].finish(); await again;
     });
 
     it('시작하는 동안 해제하면 그 시작은 도구를 올리지 않고, 다음 연결은 새로 시작한다', async () => {
         const { registry, tools } = setup();
-        const first = registry.connectServer('g', config).then(() => '연결', () => '멈춤');
+        const first = registry.connectServer('g', config, releaseClock.now()).then(() => '연결', () => '멈춤');
         await tick();
         await registry.disconnectServer('g');
         expect(registry.getStarting('g')).toBeUndefined();
-        const second = registry.connectServer('g', config); await tick();
+        const second = registry.connectServer('g', config, releaseClock.now()); await tick();
         clients[0].finish();
         expect(await first).toBe('멈춤');
         expect(tools.registerExternalTools).not.toHaveBeenCalled();

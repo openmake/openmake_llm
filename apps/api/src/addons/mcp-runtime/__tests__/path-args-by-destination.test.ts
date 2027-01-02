@@ -2,6 +2,7 @@
  * 외부 MCP 도구의 경로 인자 — 컨테이너 안·다른 장비에서 도는 서버에는 그대로, 서버에서 바로 도는 서버와 내장 도구에는
  * 사용자 폴더 기준으로 바꿔서 넘긴다. 직접 호출·별칭·mcp_call 이 같은 규칙이고, 고른 뒤 갈 곳이 바뀌면 부르지 않는다.
  */
+import { releaseClock } from '../release-clock';
 import { UserMCPPool } from '../user-pool';
 import type { ExternalMCPClient } from '../external-client';
 
@@ -276,7 +277,7 @@ describe('경로 인자 — 갈 곳', () => {
         const outside = jest.spyOn(Real.prototype, 'runsOutsideHost').mockReturnValue(true);
         try {
             const router = mockClient.getToolRouter();
-            await new MCPServerRegistry(router).connectServer('srv-r', { id: 'srv-r', name: 'repo', transport_type: 'stdio', command: 'node' } as never);
+            await new MCPServerRegistry(router).connectServer('srv-r', { id: 'srv-r', name: 'repo', transport_type: 'stdio', command: 'node' } as never, releaseClock.now());
             const dest = (await router.destinationOf('repo::read', {}))!;
             expect([dest.serverId, dest.outsideHost()]).toEqual(['srv-r', true]);
             outside.mockReturnValue(false);

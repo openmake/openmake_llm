@@ -150,7 +150,7 @@ export const mcpToolRuntime: ToolRuntime = {
     async callUserServerTool(userId: string, serverId: string, toolName: string, args: Record<string, unknown>): Promise<MCPToolResult | null> {
         const sv = getLifecycleSupervisor();
         if (!sv) return null;
-        const client = await sv.spawnUserServer(userId, serverId);
+        const client = await sv.spawnUserServer(userId, serverId, releaseClock.now());
         return client.callTool(toolName, args);
     },
 
@@ -202,10 +202,13 @@ export const mcpToolRuntime: ToolRuntime = {
         return closed;
     },
 
-    async connectServers(userId: string, serverIds: readonly string[]): Promise<void> {
+    releaseMark: () => releaseClock.now(),
+
+    async connectServers(userId: string, serverIds: readonly string[], since: number, changedIds: readonly string[] = []): Promise<void> {
         const sv = getLifecycleSupervisor();
         if (!sv) return;
-        const since = releaseClock.now();
+        const marks = new Map<string, number>();
+        for (const id of changedIds) marks.set(id, await sv.resetUserServer(userId, id, since));
         // 꺼 둔 서버는 띄우지 않는다
         const own = await new McpCatalogRepository(getPool()).getOwnedServers(userId, serverIds);
         for (const { id } of own.filter((s) => s.status === 'active' && s.enabled)) {
@@ -213,7 +216,7 @@ export const mcpToolRuntime: ToolRuntime = {
             const attempt = Symbol(id);
             connecting.set(key, attempt);
             // 실패는 서버별 기록(mcp_server_instances)에 남고 describeServers 가 읽는다
-            void sv.spawnUserServer(userId, id, since)
+            void sv.spawnUserServer(userId, id, marks.get(id) ?? since)
                 .catch((e) => logger.warn(`connectServers: ${id} 연결 실패 — ${e instanceof Error ? e.message : String(e)}`))
                 .finally(() => { if (connecting.get(key) === attempt) connecting.delete(key); });
         }

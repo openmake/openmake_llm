@@ -27,7 +27,7 @@ import type { MCPServerConfig, MCPConnectionStatus } from '../../tool-contract/t
 import type { MCPServerRow, McpServerRowSource } from './data/mcp-server-repository';
 import { decryptToken } from '../../utils/token-crypto';
 import { MCP_GLOBAL_RECONNECT } from '../../config/timeouts';
-import { releaseClock } from './release-clock';
+import { releaseClock, stoppedError } from './release-clock';
 import { isMcpShutdownStarted } from './shutdown-state';
 import type { ServerStarting } from './server-starting';
 import { createLogger } from '../../utils/logger';
@@ -102,7 +102,7 @@ export class MCPServerRegistry {
     /** 활성 연결 맵: serverId → ExternalMCPClient */
     private connections: Map<string, ExternalMCPClient> = new Map();
     /** 시작하는 중인 연결 — 두 번째 요청이 함께 기다린다 */
-    private readonly starts = new Map<string, { done: Promise<void>; startedAt: string; previousError?: string }>();
+    private readonly starts = new Map<string, { done: Promise<void>; startedAt: string; since: number; previousError?: string }>();
     /** 닫는 중인 연결 — 맵에서는 이미 빠졌다. 다음 시작은 이것이 끝난 뒤에 띄운다 */
     private readonly closing = new Map<string, Promise<void>>();
     /** 도구 라우터 참조 (도구 등록/해제용) */
@@ -194,10 +194,10 @@ export class MCPServerRegistry {
      * @param since - 설정을 읽기 전의 해제 번호(release-clock). 그 뒤에 해제됐으면 옛 설정이므로 띄우지 않는다
      * @throws {Error} 연결 실패 시
      */
-    async connectServer(serverId: string, config: MCPServerConfig, since = releaseClock.now()): Promise<void> {
+    async connectServer(serverId: string, config: MCPServerConfig, since: number): Promise<void> {
+        this.assertCurrent(serverId, since); // 해제 전의 요청은 해제 뒤의 시작을 나눠 쓰지 않는다
         const starting = this.starts.get(serverId);
-        if (starting) return starting.done;
-        this.assertCurrent(serverId, since);
+        if (starting && this.isCurrent(serverId, starting.since)) return starting.done;
         this.cancelReconnect(serverId);
         await this.openConnection(serverId, config, since);
     }
@@ -208,7 +208,7 @@ export class MCPServerRegistry {
     }
 
     private assertCurrent(serverId: string, since: number): void {
-        if (!this.isCurrent(serverId, since)) throw new Error(`서버 시작을 멈췄습니다: ${serverId}`);
+        if (!this.isCurrent(serverId, since)) throw stoppedError(serverId);
     }
 
     /** connectServer 본체 — 재연결은 시도 횟수를 유지하려고 이 경로로 직접 들어온다 */
@@ -216,7 +216,7 @@ export class MCPServerRegistry {
         const previousError = this.connections.get(serverId)?.getStatus?.().error;
         const done = this.startConnection(serverId, config, since)
             .finally(() => { if (this.starts.get(serverId)?.done === done) this.starts.delete(serverId); });
-        this.starts.set(serverId, { done, startedAt: new Date().toISOString(), ...(previousError && { previousError }) });
+        this.starts.set(serverId, { done, startedAt: new Date().toISOString(), since, ...(previousError && { previousError }) });
         return done;
     }
 
@@ -262,7 +262,7 @@ export class MCPServerRegistry {
         if (this.connections.get(serverId) !== client || !this.isCurrent(serverId, since)) {
             // 시작하는 동안 해제됐다 — 도구를 올리지 않는다
             await client.disconnect();
-            throw new Error(`서버 시작을 멈췄습니다: ${serverId}`);
+            throw stoppedError(serverId);
         }
         connectedAt = Date.now();
 

@@ -16,7 +16,6 @@ import { getUnifiedDatabase } from '../../../data/models/unified-database';
 import { McpServerRepository } from '../data/mcp-server-repository';
 import { McpCatalogRepository } from '../data/mcp-catalog-repository';
 import { connectFailure } from '../connect-error';
-import { releaseClock } from '../release-clock';
 import { McpServerDisabledError } from '../server-disabled.error';
 import type { MCPConnectionStatus, MCPTransportType } from '../../../tool-contract/types';
 
@@ -24,7 +23,7 @@ import type { MCPConnectionStatus, MCPTransportType } from '../../../tool-contra
  * 연결 후 registry 상태를 돌려준다. 서버 row 가 없으면 null (호출자가 404).
  * @param since 서버를 처음 조회하기 전의 해제 번호 — 읽는 동안 지우거나 바꾼 서버를 옛 설정으로 띄우지 않는다
  */
-export async function connectGlobalServer(id: string, since = releaseClock.now()): Promise<MCPConnectionStatus | null | undefined> {
+export async function connectGlobalServer(id: string, since: number): Promise<MCPConnectionStatus | null | undefined> {
     const registry = getUnifiedMCPClient().getServerRegistry();
     const db = getUnifiedDatabase();
     const server = await new McpServerRepository(db.getPool()).getMcpServerById(id);

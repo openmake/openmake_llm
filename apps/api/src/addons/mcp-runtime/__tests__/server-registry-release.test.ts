@@ -39,7 +39,7 @@ beforeEach(() => { clients.length = 0; slowClose = false; jest.clearAllMocks(); 
 
 /** 연결된 서버가 스스로 끝나 자동 재연결이 두 번째 클라이언트를 띄우는 중 */
 async function reconnecting(): Promise<void> {
-    const first = registry.connectServer('g', config()); await until(() => clients.length === 1); clients[0].finish(); await first;
+    const first = registry.connectServer('g', config(), releaseClock.now()); await until(() => clients.length === 1); clients[0].finish(); await first;
     clients[0].emit('exit');
     await until(() => clients.length === 2);
     tools.registerExternalTools.mockClear();
@@ -61,9 +61,9 @@ it.each([['실패해도', new Error('boom')], ['뒤늦게 성공해도', undefin
 });
 
 it('앞의 연결을 닫기를 기다리는 동안 해제되면 새로 띄우지 않는다', async () => {
-    const first = registry.connectServer('g', config()); await until(() => clients.length === 1); clients[0].finish(); await first;
+    const first = registry.connectServer('g', config(), releaseClock.now()); await until(() => clients.length === 1); clients[0].finish(); await first;
     slowClose = true;
-    const again = registry.connectServer('g', config('old'));
+    const again = registry.connectServer('g', config('old'), releaseClock.now());
     const released = registry.disconnectServer('g');
     clients[0].closed();
     await expect(again).rejects.toThrow('멈췄습니다');
@@ -73,7 +73,7 @@ it('앞의 연결을 닫기를 기다리는 동안 해제되면 새로 띄우지
 
 it('해제가 닫기를 기다리는 동안 시작이 성공해도 도구를 올리지 않고, 연결은 바로 목록에서 빠진다', async () => {
     slowClose = true;
-    const start = registry.connectServer('g', config()); await until(() => clients.length === 1);
+    const start = registry.connectServer('g', config(), releaseClock.now()); await until(() => clients.length === 1);
     const released = registry.disconnectServer('g');
     expect(registry.getServerStatus('g')).toBeUndefined();
     clients[0].finish();
@@ -86,9 +86,9 @@ it('해제가 닫기를 기다리는 동안 시작이 성공해도 도구를 올
 
 it('해제 뒤의 새 연결은 앞의 것이 닫힌 다음 새 설정으로 뜬다', async () => {
     slowClose = true;
-    const first = registry.connectServer('g', config('old')); await until(() => clients.length === 1); clients[0].finish(); await first;
+    const first = registry.connectServer('g', config('old'), releaseClock.now()); await until(() => clients.length === 1); clients[0].finish(); await first;
     const released = registry.disconnectServer('g');
-    const again = registry.connectServer('g', config('new'));
+    const again = registry.connectServer('g', config('new'), releaseClock.now());
     await rest(5);
     expect(clients).toHaveLength(1);
     clients[0].closed();
@@ -111,7 +111,7 @@ it('설정을 읽는 동안 해제됐으면 그 설정으로 띄우지 않는다
 it('지우는 동안 출발한 연결도 함께 닫는다', async () => {
     const start = { run: undefined as Promise<void> | undefined };
     await registry.unregisterServer('g', { deleteMcpServer: async () => {
-        start.run = registry.connectServer('g', config());
+        start.run = registry.connectServer('g', config(), releaseClock.now());
         start.run.catch(() => undefined);
         await until(() => clients.length === 1);
     } } as never);
@@ -121,15 +121,23 @@ it('지우는 동안 출발한 연결도 함께 닫는다', async () => {
 });
 
 it('모두 해제하면 아직 띄우지 않은 시작도 멈춘다', async () => {
-    const first = registry.connectServer('g', config()); await until(() => clients.length === 1); clients[0].finish(); await first;
+    const first = registry.connectServer('g', config(), releaseClock.now()); await until(() => clients.length === 1); clients[0].finish(); await first;
     slowClose = true;
-    const again = registry.connectServer('g', config());
+    const again = registry.connectServer('g', config(), releaseClock.now());
     const all = registry.disconnectAll();
     clients[0].closed();
     await expect(again).rejects.toThrow('멈췄습니다');
     await all;
     await rest();
     expect(clients).toHaveLength(1);
+});
+
+it('번호만 지난 시작이 진행 목록에 남아 있어도 새 연결은 그것을 나눠 쓰지 않는다', async () => {
+    const old = registry.connectServer('g', config('old'), releaseClock.now()).then(() => '연결', () => '멈춤'); await until(() => clients.length === 1);
+    releaseClock.release('g');
+    const fresh = registry.connectServer('g', config('new'), releaseClock.now()); await until(() => clients.length === 2);
+    clients.forEach((c) => c.finish());
+    expect([await old, await fresh.then(() => '연결')]).toEqual(['멈춤', '연결']);
 });
 
 it('부팅 때 차례를 기다리는 동안 해제된 서버는 띄우지도 다시 예약하지도 않는다', async () => {
@@ -153,7 +161,7 @@ it('설정을 읽는 동안 모두 해제됐으면, 연결된 적 없는 서버�
 it('해제 전에 읽은 설정의 연결은 그 뒤에 새로 맺은 연결을 닫지 않는다', async () => {
     const since = releaseClock.now();
     await registry.disconnectServer('g');
-    const fresh = registry.connectServer('g', config('new')); await until(() => clients.length === 1); clients[0].finish(); await fresh;
+    const fresh = registry.connectServer('g', config('new'), releaseClock.now()); await until(() => clients.length === 1); clients[0].finish(); await fresh;
     await expect(registry.connectServer('g', config('old'), since)).rejects.toThrow('멈췄습니다');
     expect([clients.length, clients[0].disconnect.mock.calls.length, registry.getServerStatus('g')?.status]).toEqual([1, 0, 'connected']);
 });

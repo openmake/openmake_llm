@@ -7,6 +7,7 @@ jest.mock('../../../utils/logger', () => ({
     createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }),
 }));
 
+import { releaseClock } from '../release-clock';
 import { MCPLifecycleSupervisor } from '../lifecycle-supervisor';
 import { UserMCPPool } from '../user-pool';
 import { parseConnectError, withStderrCause } from '../connect-error';
@@ -72,7 +73,7 @@ describe('MCPLifecycleSupervisor — 깨진 실행기 캐시', () => {
         const userPool = new UserMCPPool();
         const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory as never, repairRunnerCache: repair });
 
-        await expect(sv.spawnUserServer('u-1', 's-dc')).resolves.toBeDefined();
+        await expect(sv.spawnUserServer('u-1', 's-dc', releaseClock.now())).resolves.toBeDefined();
 
         expect(repair).toHaveBeenCalledTimes(1);
         expect(repair).toHaveBeenCalledWith('s-dc', expect.any(Error), { startId: expect.any(String), stopped: expect.any(Function) });
@@ -92,7 +93,7 @@ describe('MCPLifecycleSupervisor — 깨진 실행기 캐시', () => {
         const repair = jest.fn(async (): Promise<RunnerCacheRepairOutcome> => ({ repaired: true, entry: 'd48a43ed96baaf3a' }));
         const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: factory as never, repairRunnerCache: repair });
 
-        await expect(sv.spawnUserServer('u-1', 's-dc')).rejects.toThrow(/MCP 서버에 연결하지 못했습니다/);
+        await expect(sv.spawnUserServer('u-1', 's-dc', releaseClock.now())).rejects.toThrow(/MCP 서버에 연결하지 못했습니다/);
 
         expect(repair).toHaveBeenCalledTimes(1);
         expect(factory).toHaveBeenCalledTimes(2);
@@ -107,7 +108,7 @@ describe('MCPLifecycleSupervisor — 깨진 실행기 캐시', () => {
         const repair = jest.fn(async (): Promise<RunnerCacheRepairOutcome> => ({ repaired: true, entry: 'd48a43ed96baaf3a' }));
         const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: factory as never, repairRunnerCache: repair });
 
-        await expect(sv.spawnUserServer('u-1', 's-dc')).rejects.toThrow();
+        await expect(sv.spawnUserServer('u-1', 's-dc', releaseClock.now())).rejects.toThrow();
         expect(factory).toHaveBeenCalledTimes(2);
         expect(crashedRows(repo)).toBe(1);
         expect(lastErrorCode(repo)).toBe('process_exited');
@@ -119,7 +120,7 @@ describe('MCPLifecycleSupervisor — 깨진 실행기 캐시', () => {
         const repair = jest.fn(async (): Promise<RunnerCacheRepairOutcome> => { beginMcpShutdown(); return { repaired: true, entry: 'd48a43ed96baaf3a' }; });
         const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: factory as never, repairRunnerCache: repair });
 
-        await expect(sv.spawnUserServer('u-1', 's-dc')).rejects.toThrow();
+        await expect(sv.spawnUserServer('u-1', 's-dc', releaseClock.now())).rejects.toThrow();
         expect(factory).toHaveBeenCalledTimes(1);
         expect(crashedRows(repo)).toBe(0);
         expect(rows(repo).every(([s]) => s === 'starting')).toBe(true);
@@ -131,7 +132,7 @@ describe('MCPLifecycleSupervisor — 깨진 실행기 캐시', () => {
         const repair = jest.fn(async (): Promise<RunnerCacheRepairOutcome> => ({ repaired: false, reason: 'sandbox_off' }));
         const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: factory as never, repairRunnerCache: repair });
 
-        await expect(sv.spawnUserServer('u-1', 's-dc')).rejects.toThrow();
+        await expect(sv.spawnUserServer('u-1', 's-dc', releaseClock.now())).rejects.toThrow();
         expect(repair).toHaveBeenCalledTimes(1);
         expect(factory).toHaveBeenCalledTimes(1);
         expect(rows(repo).map(([s]) => s)).toEqual(['starting', 'crashed']);
@@ -147,7 +148,7 @@ describe('MCPLifecycleSupervisor — 깨진 실행기 캐시', () => {
         });
         const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: mkFactory([broken]) as never, repairRunnerCache: repair });
 
-        await expect(sv.spawnUserServer('u-1', 's-dc')).rejects.toThrow();
+        await expect(sv.spawnUserServer('u-1', 's-dc', releaseClock.now())).rejects.toThrow();
         expect(crashedBeforeRepairReturned).toBe(0);
         expect(crashedRows(repo)).toBe(1);
     });
@@ -158,7 +159,7 @@ describe('MCPLifecycleSupervisor — 깨진 실행기 캐시', () => {
             userPool: new UserMCPPool(), repo, clientFactory: mkFactory([broken]) as never,
             repairRunnerCache: jest.fn().mockRejectedValue(new Error('boom')),
         });
-        await expect(sv.spawnUserServer('u-1', 's-dc')).rejects.toThrow(/MCP 서버에 연결하지 못했습니다/);
+        await expect(sv.spawnUserServer('u-1', 's-dc', releaseClock.now())).rejects.toThrow(/MCP 서버에 연결하지 못했습니다/);
         expect(crashedRows(repo)).toBe(1);
         expect(lastErrorCode(repo)).toBe('broken_runner_cache');
     });
@@ -169,7 +170,7 @@ describe('MCPLifecycleSupervisor — 깨진 실행기 캐시', () => {
         const repair = jest.fn();
         const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: factory as never, repairRunnerCache: repair });
 
-        await expect(sv.spawnUserServer('u-1', 's-dc')).rejects.toThrow();
+        await expect(sv.spawnUserServer('u-1', 's-dc', releaseClock.now())).rejects.toThrow();
         expect(repair).not.toHaveBeenCalled();
         expect(factory).toHaveBeenCalledTimes(1);
         expect(lastErrorCode(repo)).toBe('process_exited');
@@ -181,8 +182,8 @@ describe('MCPLifecycleSupervisor — 깨진 실행기 캐시', () => {
         const repair = jest.fn(async (): Promise<RunnerCacheRepairOutcome> => ({ repaired: true, entry: 'd48a43ed96baaf3a' }));
         const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: factory as never, repairRunnerCache: repair });
 
-        await expect(sv.spawnUserServer('u-1', 's-dc')).rejects.toThrow();
-        await expect(sv.spawnUserServer('u-1', 's-dc')).resolves.toBeDefined();
+        await expect(sv.spawnUserServer('u-1', 's-dc', releaseClock.now())).rejects.toThrow();
+        await expect(sv.spawnUserServer('u-1', 's-dc', releaseClock.now())).resolves.toBeDefined();
         expect(repair).toHaveBeenCalledTimes(2);
         expect(factory).toHaveBeenCalledTimes(4);
         expect(crashedRows(repo)).toBe(1); // 첫 시도의 두 번째 실패만 — 두 번째 시도는 스스로 고쳐 붙었다

@@ -2,6 +2,7 @@
  * 전역 registry 자동 재연결 — 부팅 연결 실패·예기치 않은 종료 뒤 지수 백오프로 다시 붙는다(2026-09-30).
  * 재부팅 직후 Docker 재기동과 함께 끊긴 전역 서버(noapi-google-search)가 다시 붙지 않던 결함.
  */
+import { releaseClock } from '../release-clock';
 import { EventEmitter } from 'events';
 
 jest.mock('../../../config/timeouts', () => ({
@@ -55,7 +56,7 @@ describe('MCPServerRegistry 자동 재연결', () => {
     });
 
     it('예기치 않은 종료 → 도구를 내리고 백오프 후 다시 연결해 도구를 재등록한다', async () => {
-        await registry.connectServer('g1', config);
+        await registry.connectServer('g1', config, releaseClock.now());
         expect(router.registerExternalTools).toHaveBeenCalledTimes(1);
 
         clients[0].emit('exit');
@@ -103,7 +104,7 @@ describe('MCPServerRegistry 자동 재연결', () => {
     });
 
     it('수동 해제는 예약된 재연결을 취소한다', async () => {
-        await registry.connectServer('g1', config);
+        await registry.connectServer('g1', config, releaseClock.now());
         clients[0].emit('exit');
         await registry.disconnectServer('g1');
 
@@ -113,8 +114,8 @@ describe('MCPServerRegistry 자동 재연결', () => {
     });
 
     it('교체된 옛 client 의 exit 는 무시한다', async () => {
-        await registry.connectServer('g1', config);
-        await registry.connectServer('g1', config);
+        await registry.connectServer('g1', config, releaseClock.now());
+        await registry.connectServer('g1', config, releaseClock.now());
         clients[0].emit('exit');
 
         await jest.advanceTimersByTimeAsync(10_000);

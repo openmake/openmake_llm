@@ -19,6 +19,7 @@ jest.mock('../install/service', () => ({ InstallService: jest.fn().mockImplement
 
 import { InstallError, InstallInputMissingError } from '../errors/install.error';
 import { installRouter } from '../routes/install.routes';
+import { getToolRuntime, registerToolRuntime, resetToolRuntime } from '../runtime-ports/tool-runtime';
 import { errorHandler } from '../utils/error-handler';
 
 function app(): express.Express {
@@ -122,7 +123,13 @@ describe('설치 API', () => {
         expect(c.body.data.component).toEqual({ id: 'skill:a', kind: 'skill', name: 'a', content: '본문', assets: [{ relPath: 'r.md', content: 'x' }] });
 
         mockService.reconnect.mockResolvedValueOnce([{ id: 's1', name: 'docs', state: 'connecting' }]);
+        const stored = await mockService.getPlan();
+        let mark = 7;
+        mockService.getPlan.mockImplementationOnce(async () => { mark++; return stored; });
+        registerToolRuntime({ ...getToolRuntime(), releaseMark: () => mark });
         expect((await request(app()).post('/api/install/plans/p1/reconnect').send({})).body.data.plan.connections).toEqual([{ id: 's1', name: 'docs', state: 'connecting' }]);
+        expect(mockService.reconnect).toHaveBeenLastCalledWith(expect.anything(), 7, 'user'); // 계획을 읽기 전의 번호
+        resetToolRuntime();
 
         mockService.discardPlan.mockResolvedValueOnce(true);
         expect((await request(app()).delete('/api/install/plans/p1')).body.data).toEqual({ discarded: true });

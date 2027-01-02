@@ -295,6 +295,7 @@ export const mcpRouter = Router();
       const actor = { id: userId, role };
       const { id } = req.params;
       const { auto_spawn: autoSpawn } = req.body as { auto_spawn: boolean };
+      const since = releaseClock.now(); // 첫 조회 전
 
       const db = getUnifiedDatabase();
       const repo = new McpCatalogRepository(db.getPool());
@@ -319,7 +320,7 @@ export const mcpRouter = Router();
           const supervisor = getLifecycleSupervisor();
           if (supervisor) {
               try {
-                  await supervisor.spawnUserServer(String(server.user_id), id);
+                  await supervisor.spawnUserServer(String(server.user_id), id, since);
                   spawned = true;
               } catch (e: unknown) {
                   logger.warn(`자동 연결 켜기 직후 spawn 실패(토글은 유지): ${id}: ${e instanceof Error ? e.message : String(e)}`);
