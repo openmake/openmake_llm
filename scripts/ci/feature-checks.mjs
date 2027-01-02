@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { isDeletedE2E, selectE2E } from './feature-checks-e2e.mjs';
 import { isEntrypoint } from './entrypoint.mjs';
+import { phaseTimer } from './phase-timer.mjs';
 import { roleOf as ring0Role } from './rsi-ring0.mjs';
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const manifest = JSON.parse(readFileSync(new URL('./feature-checks.manifest.json', import.meta.url)));
@@ -181,46 +182,61 @@ export function selectRelatedTests(files, options = {}) {
   }
   return { selection, related, tests, typeOnly };
 }
+// How the selected Jest files spent their time: how many, in total, and the ten longest.
+export function suiteTimes(report, root = repoRoot) {
+  const suites = report.testResults.map(({ name, startTime, endTime }) => ({ file: relative(root, name), seconds: Math.round((endTime - startTime) / 100) / 10 })).sort((a, b) => b.seconds - a.seconds);
+  return { count: suites.length, seconds: Math.round(suites.reduce((sum, suite) => sum + suite.seconds, 0)), longest: suites.slice(0, 10) };
+}
 export function runFeatures(files, options = {}) {
   const root = options.cwd || repoRoot;
   const run = (command, args, config = {}) => execute(command, args, { cwd: root, env: options.env || process.env, ...(options.stdio ? { stdio: options.stdio } : {}), ...config });
+  const phases = phaseTimer();
+  phases.start('select');
   const { selection, related, tests, typeOnly } = selectRelatedTests(files, { cwd: root, env: options.env, log: options.log });
-  let notExecuted = [];
+  let notExecuted = [], jestSuites;
   if (tests.size) {
+    phases.start('jest');
     const temporary = mkdtempSync(resolve(tmpdir(), 'omk-feature-jest-'));
     try {
       const report = resolve(temporary, 'report.json');
       // Serial (the files share one test database), but in a worker that jest.config's workerIdleMemoryLimit replaces:
       // in band, the memory of 1000+ suites piles up in one process until the heap limit kills it.
       run(process.execPath, [resolve(root, 'node_modules/jest/bin/jest.js'), '--config', 'apps/api/jest.config.js', '--maxWorkers=1', '--json', '--outputFile', report, '--runTestsByPath', ...tests]);
-      notExecuted = assertExecuted(related, JSON.parse(readFileSync(report)));
+      const results = JSON.parse(readFileSync(report));
+      notExecuted = assertExecuted(related, results);
+      jestSuites = suiteTimes(results, root);
       for (const { file, reason } of notExecuted) (options.log || console.error)(`Local-only test NOT run here (${reason}): ${file}`);
     } finally { rmSync(temporary, { recursive: true, force: true }); }
   }
-  if (selection.web) run('npm', ['run', 'test:web']);
+  if (selection.web) { phases.start('web'); run('npm', ['run', 'test:web']); }
   if (selection.releasePr) {
+    phases.start('release-pr');
     const runtime = 'scripts/pipeline/release-please';
     run('npm', ['ci', '--prefix', runtime, '--ignore-scripts', '--no-audit', '--no-fund']);
     run(process.execPath, ['--test', `${runtime}/release-pr.contract.test.mjs`]);
   }
   if (selection.pipeline) {
+    phases.start('pipeline');
     const files = readdirSync(resolve(root, 'tests/pipeline')).filter(f => f.endsWith('.test.mjs'));
     if (!files.length) throw new Error('Empty required pipeline test suite');
     const additional = ['scripts/ci', 'scripts/pipeline', 'scripts/vllm'].flatMap(dir => readdirSync(resolve(root, dir)).filter(f => f.endsWith('.test.mjs')).map(f => `${dir}/${f}`));
     run(process.execPath, ['--test', ...files.map(f => `tests/pipeline/${f}`), ...additional]);
+    phases.start('environment');
     for (const script of environmentTests(root)) run('bash', [script]);
   }
-  if (selection.infra) run('npm', ['run', 'test:infra']);
-  if (selection.bridge) run('npm', ['test', '--workspace=@openmake/local-bridge-core']);
+  if (selection.infra) { phases.start('infra'); run('npm', ['run', 'test:infra']); }
+  if (selection.bridge) { phases.start('bridge'); run('npm', ['test', '--workspace=@openmake/local-bridge-core']); }
   // apps/discord-bot is its own workspace (node --test, see its package.json), not part of the apps/api Jest project.
-  if (selection.discordBot) run('npm', ['test', '--workspace=openmake-discord-bot']);
+  if (selection.discordBot) { phases.start('discord-bot'); run('npm', ['test', '--workspace=openmake-discord-bot']); }
   // The CLI workspace has no Jest project: its tsc build, then the fixtures that drive the built CLI.
   if (selection.cli) {
+    phases.start('cli');
     run('npm', ['run', 'build', '--workspace=@openmake/cli']);
     run(process.execPath, ['--test', ...readdirSync(resolve(root, 'apps/cli/test')).filter(f => f.endsWith('.test.mjs')).map(f => `apps/cli/test/${f}`)]);
   }
   let hostSetup;
   if (selection.hostSetup) {
+    phases.start('host-setup');
     const { portable, macOnly } = hostSetupTests(root);
     const platform = options.platform || process.platform;
     const executed = platform === 'darwin' ? [...portable, ...macOnly] : portable;
@@ -229,13 +245,15 @@ export function runFeatures(files, options = {}) {
   }
   let iosScripts;
   if (selection.iosScripts) {
+    phases.start('ios-scripts');
     const { macOnly, macJobOnly } = iosScriptTests(root);
     const platform = options.platform || process.platform;
     const executed = platform === 'darwin' ? macOnly : [];
     for (const file of executed) run('bash', [file]);
     iosScripts = { platform, executed, delegatedToMacJob: [...(platform === 'darwin' ? [] : macOnly), ...macJobOnly] };
   }
-  return { selection, relatedTests: [...tests].map(path => relative(root, path)), typeOnly, ...(notExecuted.length ? { notExecuted } : {}), ...(hostSetup ? { hostSetup } : {}), ...(iosScripts ? { iosScripts } : {}) };
+  phases.end();
+  return { selection, relatedTests: [...tests].map(path => relative(root, path)), typeOnly, phases: phases.seconds, ...(jestSuites ? { jestSuites } : {}), ...(notExecuted.length ? { notExecuted } : {}), ...(hostSetup ? { hostSetup } : {}), ...(iosScripts ? { iosScripts } : {}) };
 }
 const isMain = isEntrypoint(import.meta.url);
 if (isMain && process.argv[2] === '--select-only') {
