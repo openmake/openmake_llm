@@ -25,6 +25,8 @@ import { classifyConnectError, connectFailure, serializeConnectError } from './c
 import { MCP_SANDBOX_EGRESS_REQUIRED_CODE, MCP_SANDBOX_REQUIRED_CODE } from './sandbox-docker';
 import { McpServerDisabledError } from './server-disabled.error';
 import { isMcpShutdownStarted, MCP_SHUTDOWN_STOP_NOTE } from './shutdown-state';
+import { InstallFinisher, MCP_INSTALL_FINISHED_NOTE, ranOutOfMemory } from './install-recovery';
+import { MCP_INSTALL_RECOVERY_CODES } from '../../config/mcp-install-recovery';
 import { MCP_RUNNER_CACHE_REPAIRED_NOTE, repairBrokenRunnerCache, type RunnerCacheRepairOutcome } from './runner-cache-repair';
 import { recordSecurityAudit } from '../../runtime-ports/audit-port';
 import { USER_POOL_IDLE_TTL_MS } from '../../config/timeouts';
@@ -54,6 +56,8 @@ export interface ServerSpawnConfig {
     alias_server_key?: string;
     /** 이 서버를 설치한 확장 이름(manifest_meta.extensionName) — 도구 이름 별칭 해석용 */
     alias_extension_name?: string;
+    /** 설치를 마치려고 한 번 띄우는 것 — 메모리 상한만 올린다(install-recovery) */
+    installing?: boolean;
 }
 
 type ClientFactory = (config: ServerSpawnConfig) => ExternalMCPClient;
@@ -65,6 +69,9 @@ interface SupervisorDeps {
     clientFactory: ClientFactory;
     /** 깨진 실행기 캐시 정리 — 미지정 시 runner-cache-repair(같은 런타임 이미지의 일회용 컨테이너) */
     repairRunnerCache?: (serverId: string, error: unknown) => Promise<RunnerCacheRepairOutcome>;
+    /** 메모리 상한에 걸려 죽었는지 · 끝나지 않은 설치 치우기 — 미지정 시 install-recovery */
+    ranOutOfMemory?: (serverId: string, since: number) => Promise<boolean>;
+    clearUnfinishedInstalls?: (serverId: string) => Promise<void>;
 }
 
 interface LifecycleSupervisor {
@@ -122,12 +129,16 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     }
 
     private readonly runnerCacheRepair: NonNullable<SupervisorDeps['repairRunnerCache']>;
+    private readonly ranOutOfMemory: NonNullable<SupervisorDeps['ranOutOfMemory']>;
+    private readonly installs: InstallFinisher;
 
     constructor(deps: SupervisorDeps) {
         this.userPool = deps.userPool;
         this.repo = deps.repo;
         this.clientFactory = deps.clientFactory;
         this.runnerCacheRepair = deps.repairRunnerCache ?? repairBrokenRunnerCache;
+        this.ranOutOfMemory = deps.ranOutOfMemory ?? ranOutOfMemory;
+        this.installs = new InstallFinisher(deps.clientFactory, deps.clearUnfinishedInstalls);
     }
 
     async onUserLogin(userId: string): Promise<void> {
@@ -428,11 +439,14 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
 
         if (run.stopped) throw stopped();
         await this.repo.recordInstanceTransition(serverId, userId, 'starting').catch(() => { /* noop */ });
-        // 깨진 실행기(npx) 캐시는 이 연결 시도 안에서 한 번만 치우고 다시 띄운다 — 또 실패하면 그 실패를 그대로 남긴다.
-        // 치우고 다시 띄워 성공하면 첫 실패는 크래시로 남기지 않는다(스스로 고쳤다 — Top 크래시에 잡히지 않게). 치우는 중에
+        // 깨진 실행기(npx) 캐시와 설치하다 모자란 메모리는 이 연결 시도 안에서 각각 한 번만 고치고 다시 띄운다 — 또 실패하면 그 실패를
+        // 그대로 남긴다. 고치고 다시 띄워 성공하면 첫 실패는 크래시로 남기지 않는다(스스로 고쳤다 — Top 크래시에 잡히지 않게). 치우는 중에
         // 프로세스가 죽으면 처음의 starting 행만 남고 부팅 고아 정리가 stopped('process restart')로 마감한다(실패는 warn 로그에 남는다).
-        for (let repaired = false; ; repaired = true) {
+        let cacheRepaired = false;
+        let installTried = false;
+        for (;;) {
             if (run.stopped || this.isClosing()) throw stopped();
+            const startedAt = Date.now();
             const client = this.clientFactory(config);
             run.client = client;
             this.watchClient(client, userId, serverId);
@@ -450,10 +464,18 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
                 const classified = classifyConnectError(failure);
                 logger.warn(`connect 실패 u=${userId} s=${serverId} code=${classified.code}: ${classified.message}`);
                 // 깨진 캐시면 크래시로 남기기 전에 먼저 치워 본다 — 치웠으면 다시 띄우는 시도의 starting 행에 사유 글만 남긴다
-                const repairedEntry = !repaired && classified.code === 'broken_runner_cache' ? await this.repairRunnerCache(userId, serverId, e) : null;
-                if (repairedEntry !== null) {
-                    await this.repo.recordInstanceTransition(serverId, userId, 'starting', undefined, `${MCP_RUNNER_CACHE_REPAIRED_NOTE}: npx=${repairedEntry}`)
-                        .catch(() => { /* noop */ });
+                let note: string | null = null;
+                if (!cacheRepaired && classified.code === 'broken_runner_cache') {
+                    cacheRepaired = true;
+                    const entry = await this.repairRunnerCache(userId, serverId, e);
+                    note = entry === null ? null : `${MCP_RUNNER_CACHE_REPAIRED_NOTE}: npx=${entry}`;
+                } else if (!installTried && config.transport_type === 'stdio' && MCP_INSTALL_RECOVERY_CODES.has(classified.code) && await this.ranOutOfMemory(serverId, startedAt)) {
+                    installTried = true;
+                    note = await this.installs.finish(config, run, () => run.stopped || this.isClosing()) ? MCP_INSTALL_FINISHED_NOTE : null;
+                    if (run.stopped || this.isClosing()) throw stopped();
+                }
+                if (note !== null) {
+                    await this.repo.recordInstanceTransition(serverId, userId, 'starting', undefined, note).catch(() => { /* noop */ });
                     continue;
                 }
                 await this.repo

@@ -47,13 +47,17 @@ function memoryBytes(s: string): number {
 
 const DEFAULT_MEMORY = '1g';
 
-/** PURE: 이 서버의 메모리 상한 — 기본 상한이 더 크거나 없으면(`0`) 기본 그대로, 대상이 아니면 undefined (No-Hardcoding — env override) */
-export function selfNpxMemory(command: string, args: readonly unknown[], base: string): string | undefined {
-    if (!selfNpxSpec(command, args.map(String))) return undefined;
-    const set = (process.env.MCP_SANDBOX_SELF_NPX_MEMORY ?? '').trim();
-    const own = memoryBytes(set) > 0 ? set : DEFAULT_MEMORY;
+/** PURE: 기본 상한을 `set`(읽지 못하면 `fallback`)까지 올린다 — 기본 상한이 더 크거나 없으면(`0`) 기본 그대로 */
+export function raiseMemory(base: string, set: string | undefined, fallback: string): string {
+    const wanted = (set ?? '').trim();
+    const own = memoryBytes(wanted) > 0 ? wanted : fallback;
     const baseBytes = memoryBytes(base);
     return baseBytes === 0 || baseBytes > memoryBytes(own) ? base : own;
+}
+
+/** PURE: 이 서버의 메모리 상한 — 대상이 아니면 undefined (No-Hardcoding — env override) */
+export function selfNpxMemory(command: string, args: readonly unknown[], base: string): string | undefined {
+    return selfNpxSpec(command, args.map(String)) ? raiseMemory(base, process.env.MCP_SANDBOX_SELF_NPX_MEMORY, DEFAULT_MEMORY) : undefined;
 }
 
 /** PURE: 자기 패키지를 `npx` 로 다시 부르는 서버면 설치본을 이어 준 뒤 원래 명령을 exec 하는 명령, 아니면 undefined */

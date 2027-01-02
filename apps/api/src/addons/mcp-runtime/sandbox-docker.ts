@@ -54,6 +54,8 @@ interface SandboxInput {
      * 그 자리로 바꾼다. 없으면(null) `${CLAUDE_PLUGIN_ROOT}` 를 쓰는 서버는 거절한다. 격리 없이는 쓰지 않는다.
      */
     bundleDir?: string | null;
+    /** 설치를 마치려고 한 번 띄우는 것 — 메모리 상한만 올린다(install-recovery) */
+    installing?: boolean;
 }
 
 interface SandboxResult {
@@ -258,6 +260,11 @@ export function sandboxCacheVolumeName(serverId: string, cacheVolumePrefix: stri
     return `${cacheVolumePrefix}-${sanitizeId(serverId)}`;
 }
 
+/** PURE: 어느 서버의 컨테이너인지 적는 라벨 — 붙일 때(buildDockerArgs)와 찾을 때(install-recovery)가 같은 규칙을 쓴다. */
+export function sandboxServerLabel(serverId: string): string {
+    return `openmake.serverId=${sanitizeId(serverId)}`;
+}
+
 /** PURE: docker run 인자 조립 (유닛테스트 대상). */
 export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string[] {
     const effective = effectiveNetwork(input, cfg);
@@ -286,7 +293,7 @@ export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string
     // (실사례: SIGKILL 이 docker CLI 만 죽이고 stdin EOF 를 무시하는 서버가 컨테이너로 잔존).
     a.push('--label', MCP_SANDBOX_ROLE_LABEL);
     a.push('--label', `${MCP_SANDBOX_PID_LABEL_KEY}=${cfg.ownerPid}`);
-    a.push('--label', `openmake.serverId=${sanitizeId(input.serverId)}`);
+    a.push('--label', sandboxServerLabel(input.serverId));
     if (cfg.readonly) a.push('--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw');
     a.push('-v', `${cacheVol}:/home/node/.cache`);
     // 동봉 파일 — 읽기 전용 bind. `--mount` 는 원본이 없으면 만들지 않고 실패한다(-v 와 달리)

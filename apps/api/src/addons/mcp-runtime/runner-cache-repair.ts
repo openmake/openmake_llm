@@ -25,7 +25,7 @@ import { brokenNpxCache } from './connect-error';
 import { MCP_NPX_CACHE_ENTRY_RE, MCP_RUNNER_CACHE_REPAIR } from '../../config/mcp-runner-cache';
 
 /** 컨테이너 안 npm 캐시 — 서버를 띄울 때 주는 NPM_CONFIG_CACHE(sandbox-docker buildDockerArgs)와 같은 자리 */
-const SANDBOX_NPM_CACHE_DIR = `${SANDBOX_CACHE_DIR}/npm`;
+export const SANDBOX_NPM_CACHE_DIR = `${SANDBOX_CACHE_DIR}/npm`;
 
 /** 치우지 않은 이유 — 감독기가 로그로 남긴다 */
 export type RunnerCacheSkipReason =
@@ -50,15 +50,10 @@ export type RunnerCacheRepairOutcome =
  */
 export const MCP_RUNNER_CACHE_REPAIRED_NOTE = 'runner cache repaired';
 
-/**
- * PURE: 정리 컨테이너의 docker 인자 — 고정 조립(유닛 시험 대상). 폴더 이름이 16진 한 단계가 아니면 throw.
- */
-export function buildRunnerCacheRepairArgs(
-    serverId: string,
-    entry: string,
-    cfg: Pick<SandboxConfig, 'image' | 'cacheVolume' | 'user' | 'ownerPid'>,
-): string[] {
-    if (!MCP_NPX_CACHE_ENTRY_RE.test(entry)) throw new Error(`지울 수 없는 실행기 캐시 폴더 이름: ${JSON.stringify(entry)}`);
+type RepairContainerConfig = Pick<SandboxConfig, 'image' | 'cacheVolume' | 'user' | 'ownerPid'>;
+
+/** PURE: 그 서버의 캐시 볼륨 하나만 붙인 일회용 컨테이너에서 `entrypoint` 를 돌리는 docker 인자. */
+export function runnerCacheContainerArgs(serverId: string, cfg: RepairContainerConfig, entrypoint: string, args: string[]): string[] {
     const limits = MCP_RUNNER_CACHE_REPAIR;
     return [
         'run', '--rm', '--network', 'none',
@@ -67,22 +62,32 @@ export function buildRunnerCacheRepairArgs(
         '--user', cfg.user, '--read-only',
         '--label', MCP_SANDBOX_ROLE_LABEL, '--label', `${MCP_SANDBOX_PID_LABEL_KEY}=${cfg.ownerPid}`,
         '-v', `${sandboxCacheVolumeName(serverId, cfg.cacheVolume)}:${SANDBOX_CACHE_DIR}`,
-        // 이미지의 진입 스크립트를 거치지 않고 rm 하나만 — 옵션 끝(--) 뒤에 고정 경로
-        '--entrypoint', 'rm',
-        cfg.image, '-rf', '--', `${SANDBOX_NPM_CACHE_DIR}/_npx/${entry}`,
+        // 이미지의 진입 스크립트를 거치지 않는다
+        '--entrypoint', entrypoint,
+        cfg.image, ...args,
     ];
+}
+
+/**
+ * PURE: 정리 컨테이너의 docker 인자 — 고정 조립(유닛 시험 대상). 폴더 이름이 16진 한 단계가 아니면 throw.
+ */
+export function buildRunnerCacheRepairArgs(serverId: string, entry: string, cfg: RepairContainerConfig): string[] {
+    if (!MCP_NPX_CACHE_ENTRY_RE.test(entry)) throw new Error(`지울 수 없는 실행기 캐시 폴더 이름: ${JSON.stringify(entry)}`);
+    // rm 하나만 — 옵션 끝(--) 뒤에 고정 경로
+    return runnerCacheContainerArgs(serverId, cfg, 'rm', ['-rf', '--', `${SANDBOX_NPM_CACHE_DIR}/_npx/${entry}`]);
 }
 
 /** 테스트 주입용 — 미지정 시 환경의 샌드박스 설정과 실제 docker */
 interface RunnerCacheRepairDeps {
     config?: () => SandboxConfig;
-    dockerExec?: (dockerPath: string, args: string[], timeoutMs: number) => Promise<void>;
+    dockerExec?: (dockerPath: string, args: string[], timeoutMs: number) => Promise<unknown>;
 }
 
-function defaultDockerExec(dockerPath: string, args: string[], timeoutMs: number): Promise<void> {
+/** docker 명령 한 번 — 표준 출력을 돌려준다 */
+export function defaultDockerExec(dockerPath: string, args: string[], timeoutMs: number): Promise<string> {
     return new Promise((resolve, reject) => {
-        execFile(dockerPath, args, { encoding: 'utf-8', timeout: timeoutMs }, (err, _stdout, stderr) =>
-            (err ? reject(new Error(String(stderr || err.message).trim())) : resolve()));
+        execFile(dockerPath, args, { encoding: 'utf-8', timeout: timeoutMs }, (err, stdout, stderr) =>
+            (err ? reject(new Error(String(stderr || err.message).trim())) : resolve(stdout)));
     });
 }
 
