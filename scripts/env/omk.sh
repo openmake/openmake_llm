@@ -951,15 +951,18 @@ env_backup_run() { # $1=env [추가 인자…]
     ( cd "$ldir" && BACKUP_DIR="${BACKUP_FIXED_DIR:-$(backup_dir "$env")}" ./scripts/backups/db-backup.sh "$@" )
 }
 # 올리는 동안 쓸 백업 폴더의 물리 경로 — 한 번 정해 백업과 정리에 같은 값을 넘긴다. 상대 경로는 설치 폴더에서 푼다(백업이 도는 곳).
+# 줄바꿈 같은 제어 문자가 든 경로는 값으로 넘기다 달라질 수 있어 받지 않는다.
 env_backup_fixed_dir() {
     local dir; dir="$(backup_dir "$1")"
-    cd "$(llm_dir "$1")" >/dev/null && mkdir -p "$dir" && cd -P "$dir" >/dev/null && pwd -P
+    cd "$(llm_dir "$1")" >/dev/null && mkdir -p "$dir" && cd -P "$dir" >/dev/null && [[ "$PWD" != *[[:cntrl:]]* ]] && printf '%s' "$PWD"
 }
-# 새 판을 올리기 전의 백업: env, 확정한 폴더. 이때는 아무것도 지우지 않는다. $OMK_ROOT 안에서만 올리기 전 백업으로 이름 지어 개수로 센다 —
-# 밖(.env 의 BACKUP_DIR 로 옮긴 곳)에서는 보존 기간만 쓴다. 환경 변수로 전하는 것은 설치본이 옛 db-backup.sh 여도 그대로 돌게 하려는 것이다.
+env_backup_inside() { # 확정한 폴더가 $OMK_ROOT 안인가 — 밖(.env 의 BACKUP_DIR 로 옮긴 곳)에서는 개수로 세지 않고 보존 기간만 쓴다
+    local root; root="$(cd -P "$OMK_ROOT" && pwd -P)" && [[ "$1" == "$root"/* ]]
+}
+# 새 판을 올리기 전의 백업: env, 확정한 폴더. 이때는 아무것도 지우지 않는다. $OMK_ROOT 안에서만 올리기 전 백업으로 이름 지어 개수로 센다.
+# 환경 변수로 전하는 것은 설치본이 옛 db-backup.sh 여도 그대로 돌게 하려는 것이다.
 env_backup_pre_update() {
-    local root mark=""; root="$(cd -P "$OMK_ROOT" && pwd -P)" || return 1
-    [[ "$2" != "$root"/* ]] || mark=1
+    local mark=""; ! env_backup_inside "$2" || mark=1
     ( export BACKUP_SKIP_PRUNE=1 BACKUP_PRE_UPDATE="$mark" BACKUP_FIXED_DIR="$2"; env_backup_run "$1" )
 }
 # 올리기가 성공한 뒤의 정리: env, 확정한 폴더. 지금 도는 서버가 올린 커밋이라고 답한 뒤에만 지운다. 정리하지 못해도 올리기는 성공이다.
@@ -968,7 +971,8 @@ env_backup_prune() {
     [[ -f "$ldir/scripts/backups/prune-update-backups.sh" ]] || return 0
     for i in 1 2 3 4 5 6; do
         if declare -F pipeline_identity >/dev/null && ( pipeline_identity "$env" "$(git -C "$ldir" rev-parse HEAD)" ) >/dev/null 2>&1; then
-            ( cd "$ldir" && BACKUP_DIR="$dir" bash scripts/backups/prune-update-backups.sh ) || log_warn "오래된 백업을 정리하지 못했습니다 ($env)"
+            ( env_backup_inside "$dir" || export BACKUP_KEEP_PRE_UPDATE=0
+              cd "$ldir" && BACKUP_DIR="$dir" bash scripts/backups/prune-update-backups.sh ) || log_warn "오래된 백업을 정리하지 못했습니다 ($env)"
             return 0
         fi
         [[ $i -eq 6 ]] || sleep "${OMK_BACKUP_PRUNE_INTERVAL:-5}"

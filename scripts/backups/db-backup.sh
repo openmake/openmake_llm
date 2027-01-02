@@ -101,7 +101,9 @@ if ! grep -qx "$PG_CONTAINER" <<<"$(docker ps --format '{{.Names}}' 2>/dev/null)
 fi
 
 mkdir -p "$BACKUP_DIR"
-BACKUP_DIR="$(cd -P "$BACKUP_DIR" >/dev/null && pwd -P)"   # 만들고 지우는 곳은 물리 절대 경로 하나다
+# 만들고 지우는 곳은 물리 절대 경로 하나다. 제어 문자가 든 경로는 값으로 넘기다 달라질 수 있어 받지 않는다
+BACKUP_DIR="$(cd -P "$BACKUP_DIR" >/dev/null && [[ "$PWD" != *[[:cntrl:]]* ]] && printf '%s' "$PWD")" \
+    || { log_err "백업 폴더를 쓸 수 없습니다(없거나 이름에 제어 문자가 있음)"; exit 1; }
 readonly BACKUP_DIR
 
 # 이미 있는 파일이나 링크를 덮지 않고 새로 만든다 — 같은 초에 뜬 다른 백업이 있으면 다음 초로 미룬다

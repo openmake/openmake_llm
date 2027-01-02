@@ -116,6 +116,12 @@ seed; : > "$BK/openmake_llm-20260108-000000.dump"; ago 6 "$BK/openmake_llm-20260
 BACKUP_RETENTION_DAYS=3 prune >/dev/null; eq "정리: 정한 기간(3일)을 쓴다" "$(count 'openmake_llm-20260108-*')|$(count 'openmake_llm-20260109-*')" "0|1"
 seed; BACKUP_RETENTION_DAYS=x prune >/dev/null; eq "정리: 기간이 숫자가 아니면 기간으로 지우지 않는다" "$(remaining)" "$ALL_SEED"
 
+# 폴더 이름이 줄바꿈으로 끝나면 백업도 정리도 하지 않는다 — 이름이 비슷한 옆 폴더도 그대로다
+ODD="$TMP/odd
+"; mkdir "$ODD" "$TMP/odd"; ln -s "$ODD" "$TMP/oddlink"; : > "$TMP/odd/openmake_llm-20260101-000000.pre-update.dump"; : > "$TMP/odd/openmake_llm-20260102-000000.pre-update.dump"
+for d in "$TMP/oddlink" "$ODD"; do ( BK="$d"; backup "" ) >/dev/null 2>&1 && odd="$odd+"; PRUNE_DIR="$d" prune 1 >/dev/null && odd="$odd+"; done
+eq "제어 문자가 든 폴더: 거절하고 아무 파일도 바꾸지 않는다" "${odd:-}|$(find "$TMP/odd" "$ODD" -type f | wc -l | tr -d ' ')" "|2"
+
 # 이름과 경로 — 규칙에 정확히 맞는 일반 파일만, 확정한 폴더 안에서만
 seed_pre; : > "$TMP/victim.pre-update.dump"; : > "$TMP/outside"
 NL="$BK/openmake_llm-20250101-000000.pre-update.dump

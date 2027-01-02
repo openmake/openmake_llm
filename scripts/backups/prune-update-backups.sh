@@ -17,7 +17,7 @@ readonly REPO_ROOT
 source "$(dirname "${BASH_SOURCE[0]}")/backup-lib.sh"
 
 DIR="${BACKUP_DIR:-}"
-if [[ "$DIR" != /* || "$(cd -P "$DIR" 2>/dev/null && pwd -P)" != "$DIR" ]]; then
+if [[ "$DIR" != /* || "$DIR" == *[[:cntrl:]]* ]] || ! ( cd -P "$DIR" 2>/dev/null && [[ "$PWD" == "$DIR" ]] ); then
     printf '[ERR]   BACKUP_DIR 가 확정된 절대 경로가 아닙니다: %s\n' "$DIR" >&2; exit 1
 fi
 DB="${POSTGRES_DB:-$(env_line POSTGRES_DB)}"
