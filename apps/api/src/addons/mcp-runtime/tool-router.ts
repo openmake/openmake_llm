@@ -36,7 +36,7 @@ import type { MCPToolDefinition } from '../../tool-contract/types';
 import { getBuiltInTools } from '../../tools/builtin-tools';
 import { createLogger } from '../../utils/logger';
 import { MCP_EXTERNAL_TOOL_LIMITS } from '../../config/timeouts';
-import { assertDestination, callWithDeadline, plainTimer, type OnCall } from './external-call';
+import { assertDestination, callWithDeadline, plainTimer, UnknownOutcomeError, type OnCall } from './external-call';
 import { hasConnectedOwnServer } from './own-server';
 import { ServerStillStartingError, waitForUserPool, type PoolWait } from './pool-wait';
 import { releaseClock } from './release-clock';
@@ -484,6 +484,7 @@ export class ToolRouter implements ExternalToolDispatch {
                     }
                     return result;
                 } catch (e) {
+                    if (e instanceof UnknownOutcomeError) throw e;
                     const msg = e instanceof Error ? e.message : String(e);
                     throw new Error(`사용자 풀 도구 실행 실패 (${name}): ${msg}`);
                 }

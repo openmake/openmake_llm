@@ -199,7 +199,7 @@ describe('선형 구현이 종전 판정과 같다', () => {
     });
 
     it('밑줄 뒤 lowerCamel 도 식별자다(첫 구현은 놓쳤다)', () => {
-        const timeoutRule = CATEGORY_RULES.find((r) => r.category === 'timeout' && r.mask);
+        const timeoutRule = CATEGORY_RULES.find((r) => r.category === 'timeout');
         if (!timeoutRule?.mask) throw new Error('timeout 규칙 mask 없음');
         expect(timeoutRule.pattern.test(timeoutRule.mask('"path": ["max_requestTimeout"]'))).toBe(false);
     });

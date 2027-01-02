@@ -15,7 +15,7 @@ jest.mock('../user-pool', () => ({ ...jest.requireActual('../user-pool'), getUse
 jest.mock('../lifecycle-supervisor', () => ({ getLifecycleSupervisor: () => ({ ensureUserServers }) }));
 
 import { releaseClock } from '../release-clock';
-import { unknownOutcomeNotice } from '../call-outcome-prompt';
+import { unknownOutcomeNotice } from '../../../prompts/tool-outcome-notices';
 import { ToolRouter } from '../tool-router';
 
 const USER = { userId: '3', role: 'user' as const };
@@ -116,7 +116,7 @@ describe('ToolRouter.executeTool — 끊긴 사용자 MCP 복구', () => {
     });
 
     it('이미 실행됐을 수 있는 호출은 다시 부르지 않고 그 안내를 돌려준다 — 끊긴 연결은 뺀다', async () => {
-        const stale = fakeClient({ result: { content: [{ type: 'text', text: unknownOutcomeNotice('open-design::list_projects', 'ECONNRESET') }], isError: true, connectionLost: 'unknown' } });
+        const stale = fakeClient({ result: { content: [{ type: 'text', text: unknownOutcomeNotice('disconnected') }], isError: true, connectionLost: 'unknown' } });
         const fresh = fakeClient();
         pool.add('3', 'mcp_3_od', asClient(stale));
         ensureUserServers.mockImplementation(async () => { pool.add('3', 'mcp_3_od', asClient(fresh)); });

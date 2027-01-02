@@ -14,8 +14,9 @@ function neverConnected(cause: Cause | undefined): boolean {
     return cause?.syscall === 'connect' || cause?.syscall === 'getaddrinfo' || cause?.code === 'UND_ERR_CONNECT_TIMEOUT';
 }
 
-/** 연결된 뒤에 끊긴 HTTP 호출인가 — 까닭을 모르면 그렇다고 본다 */
-export function isHttpCutAfterConnect(error: unknown): boolean {
+/** 연결된 뒤에 끊긴 HTTP 호출이면 어디서 끊겼는지 — 까닭을 모르면 연결된 뒤로 본다 */
+export function httpCutAfterConnect(error: unknown): 'requestCut' | 'answerCut' | undefined {
     const e = error as { message?: unknown; cause?: Cause } | null | undefined;
-    return (e?.message === 'fetch failed' || e?.message === 'terminated') && !neverConnected(e.cause);
+    if (neverConnected(e?.cause)) return undefined;
+    return e?.message === 'fetch failed' ? 'requestCut' : e?.message === 'terminated' ? 'answerCut' : undefined;
 }

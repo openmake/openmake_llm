@@ -4,7 +4,10 @@
  * @module addons/mcp-runtime/external-call
  */
 import { MCP_EXTERNAL_TOOL_LIMITS } from '../../config/timeouts';
-import { timedOutNotice } from './call-outcome-prompt';
+import { unknownOutcomeNotice } from '../../runtime-ports/tool-outcome';
+
+/** 보낸 뒤 시간이 다 돼 결과를 모른다 — 글이 고정이라 이름을 붙여 감싸지 않고 그대로 올린다 */
+export class UnknownOutcomeError extends Error {}
 
 /** 클라이언트가 부르기 시작할 때 알려 준다 — 답하는 함수는 지금 이 호출이 이미 실행됐을 수 있는지(보냈고 읽기 전용이 아닌지) 말한다 */
 export type OnCall = (mayHaveRun: () => boolean) => void;
@@ -28,8 +31,8 @@ export async function callWithDeadline<T>(
     let mayHaveRun = (): boolean => false;
     const expired = new Promise<never>((_, reject) => {
         timer = arm(() => {
-            const over = `${MCP_EXTERNAL_TOOL_LIMITS.EXECUTION_TIMEOUT_MS}ms 초과`;
-            const err = new Error(mayHaveRun() ? timedOutNotice(name, over) : `외부 도구 타임아웃: ${name} (${over})`);
+            const ms = MCP_EXTERNAL_TOOL_LIMITS.EXECUTION_TIMEOUT_MS;
+            const err = mayHaveRun() ? new UnknownOutcomeError(unknownOutcomeNotice('timedOut', ms)) : new Error(`외부 도구 타임아웃: ${name} (${ms}ms 초과)`);
             reject(err); // 먼저 — 하위 호출이 끊기며 내는 "aborted" 거부가 타임아웃 분류를 가리지 않게
             deadline.abort(err);
         });
