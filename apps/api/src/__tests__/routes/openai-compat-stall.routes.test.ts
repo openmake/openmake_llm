@@ -97,6 +97,16 @@ describe('/v1 일반 경로', () => {
         expect((await stream('/v1')).error).toMatchObject(TIMEOUT);
     });
 
+    it('길이로 끝난 답은 finish_reason 이 length 이고, 안내문 없이 청한다', async () => {
+        const run = jest.spyOn(ChatRequestHandler, 'processChat').mockImplementation(async (params) => {
+            params.onToken?.('쓰다 만 답');
+            return { response: '쓰다 만 답', openAIMessage: { role: 'assistant', content: '쓰다 만 답' }, finish_reason: 'length', sessionId: 's', model: 'm' } as unknown as Awaited<ReturnType<typeof ChatRequestHandler.processChat>>;
+        });
+        expect((await sdk('/v1').chat.completions.create(ask)).choices[0]).toMatchObject({ finish_reason: 'length', message: { content: '쓰다 만 답' } });
+        expect(await stream('/v1')).toEqual({ text: '쓰다 만 답', finish: ['length'], error: undefined });
+        expect(run.mock.calls.map(([params]) => params.limitNotice)).toEqual([false, false]);
+    });
+
     it('다른 상류 오류는 지금과 같다', async () => {
         fail(new ProviderError('UPSTREAM_ERROR', 'boom'));
         await expect(sdk('/v1').chat.completions.create(ask)).rejects.toMatchObject({ status: 500 });

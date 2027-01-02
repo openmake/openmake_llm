@@ -64,3 +64,13 @@ export function parseReasoningTags(content: string): { content: string; thinking
         thinking: thinkingParts.join('\n').trim(),
     };
 }
+
+/** 이름이 think 인 태그 — 대소문자와 빈칸이 달라도 잡고, `<ThinkPad>` 처럼 이름이 더 긴 것은 잡지 않는다 */
+const TAG = /<\s*(?:\/\s*)?think(?=[\s>/])/i;
+/** 쓰다가 끊긴 태그 — 빈칸이 낀 비교식(`x < t`)은 태그로 보지 않는다 */
+const CUT_TAG = /<\/?t(?:h(?:i(?:nk?)?)?)?$/i;
+
+/** PURE: 다 쓰지 못한 글에 추론 태그가 있는가 — 끝에서 쓰다 만 태그도 센다. 있으면 어디까지 추론인지 확정할 수 없다 */
+export function mentionsReasoningTag(text: string): boolean {
+    return TAG.test(text) || CUT_TAG.test(text);
+}

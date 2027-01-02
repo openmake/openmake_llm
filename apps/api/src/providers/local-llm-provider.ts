@@ -249,6 +249,7 @@ export class LocalLLMProvider implements IProvider {
                 id: tc.id ?? `local-llm-tool-${Date.now()}-${idx}`,
                 name: tc.function.name,
                 args: tc.function.arguments,
+                ...(tc.argumentsInvalid && { argumentsInvalid: true }),
             }));
 
             if (callbacks.onToolCall) {

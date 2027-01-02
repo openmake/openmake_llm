@@ -235,7 +235,7 @@ describe('ResponsesStreamCollector', () => {
         expect(collector.finalize(callbacks, false).endedEarly).toBeUndefined();
     });
 
-    it.each([['인자 JSON 이 중간에서 잘림', '{"q":"seo'], ['인자가 오기 전에 잘림', '']])('출력 상한에서 %s → 그 호출만 argumentsInvalid', (_label, partial) => {
+    it.each([['인자 JSON 이 중간에서 잘림', '{"q":"seo', {}], ['인자가 오기 전에 잘림', '', {}], ['인자는 읽히지만 완료를 알리기 전에 잘림', '{"q":2}', { q: 2 }]])('출력 상한에서 %s → 그 호출만 argumentsInvalid', (_label, partial, args) => {
         const { callbacks } = makeCallbacks();
         const collector = new ResponsesStreamCollector();
         const events: ResponsesStreamEvent[] = [
@@ -243,6 +243,7 @@ describe('ResponsesStreamCollector', () => {
             { type: 'response.function_call_arguments.delta', item_id: 'i1', delta: '{"q":1}' },
             { type: 'response.output_item.added', item: { type: 'function_call', id: 'i2', call_id: 'c2', name: 'f' } },
             { type: 'response.function_call_arguments.delta', item_id: 'i2', delta: partial },
+            { type: 'response.output_item.done', item: { type: 'function_call', id: 'i1', call_id: 'c1', name: 'f', arguments: '{"q":1}' } },
             { type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } },
         ];
         for (const e of events) collector.handleEvent(e, callbacks);
@@ -250,7 +251,7 @@ describe('ResponsesStreamCollector', () => {
         expect(result).toMatchObject({ finishReason: 'tool_calls', upstreamFinishReason: 'length' }); // 도구 호출이 있어도 상한을 알 수 있다
         expect(result.toolCalls).toEqual([
             { id: 'c1', name: 'f', args: { q: 1 } },
-            { id: 'c2', name: 'f', args: {}, argumentsInvalid: true },
+            { id: 'c2', name: 'f', args, argumentsInvalid: true },
         ]);
     });
 
