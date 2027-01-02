@@ -156,6 +156,9 @@ jobs:
       - *install
 
       # 시험은 패키지를 소스로 읽지만, 마이그레이션 CLI(ts-node)는 빌드한 패키지로 읽는다.
+      - name: Fail on purpose
+        run: exit 1
+
       - name: Build packages
         run: npm run build:packages
 
