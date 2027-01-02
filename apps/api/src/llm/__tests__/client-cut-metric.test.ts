@@ -53,6 +53,7 @@ describe('LLMClient 수치 — 끝난 까닭', () => {
         ['상류가 거절', new APIError(503, undefined, 'request aborted by upstream', undefined), false],
         ['상류가 거절한 뒤 끊음', new APIError(503, undefined, 'request aborted by upstream', undefined), true],
         ['상류에 닿지 못함', new APIConnectionError({ message: 'down' }), false],
+        ['상류에 닿지 못한 뒤 끊음', new APIConnectionError({ message: 'down' }), true],
     ])('끊은 것이 아닌 실패는 중단으로 적지 않는다 — %s', async (_name, thrown, aborted) => {
         expect(await thrownBy(thrown, aborted, () => undefined)).toEqual([]);
     });
