@@ -37,6 +37,9 @@ const SNAPSHOT_EVENT_TYPES = new Set(['token', 'thinking']);
 /** 스트림 종료 이벤트 — 이 뒤로는 새 이벤트가 오지 않는다. */
 const TERMINAL_EVENT_TYPES = new Set(['done', 'error', 'aborted']);
 
+/** stopAll 이 끝났는지 다시 보는 간격 */
+const STOP_POLL_MS = 20;
+
 interface RingEvent {
     seq: number;
     /** 직렬화된 이벤트(streamId·seq 포함) */
@@ -109,6 +112,9 @@ export function resolveStreamKey(extWs: ExtendedWebSocket, anonSessionId?: strin
 export class InFlightStreamRegistry {
     private readonly entries = new Map<string, StreamEntry>();
     private readonly byWs = new WeakMap<ExtendedWebSocket, StreamEntry>();
+    /** 처리가 아직 끝나지 않은 답 — 교체되거나 버려져 목록에서 빠진 것도 저장을 마칠 때까지 남는다 */
+    private readonly handling = new Set<StreamEntry>();
+    private closing = false;
 
     constructor(
         private readonly graceMs: number = WEBSOCKET_TIMEOUTS.STREAM_DETACH_GRACE_MS,
@@ -119,6 +125,12 @@ export class InFlightStreamRegistry {
     ) {}
 
     get size(): number { return this.entries.size; }
+
+    /** 서버가 꺼지는 중인가 — 새 답을 시작하거나 이어 붙이지 않는다 */
+    get stopping(): boolean { return this.closing; }
+
+    /** 지금부터 새 답을 받지 않는다 */
+    beginStop(): void { this.closing = true; }
 
     /**
      * 새 스트림 등록. 같은 키의 이전 스트림은 사용자가 넘어간 것이므로 abort 하고 버린다.
@@ -142,6 +154,7 @@ export class InFlightStreamRegistry {
         };
         this.entries.set(key, entry);
         this.byWs.set(ws, entry);
+        this.handling.add(entry);
         return entry;
     }
 
@@ -307,6 +320,7 @@ export class InFlightStreamRegistry {
      * 보존 시간 동안 남겨 늦은 재연결이 이어받게 한다.
      */
     close(entry: StreamEntry): void {
+        this.handling.delete(entry);
         if (this.entries.get(entry.key) !== entry) return;
         entry.finished = true;
         if (entry.ws) {
@@ -314,6 +328,20 @@ export class InFlightStreamRegistry {
             return;
         }
         this.scheduleRetention(entry);
+    }
+
+    /**
+     * 서버가 꺼진다 — 새 답을 받지 않고, 만들던 답을 모두 멈추고, 처리가 끝날 때까지(핸들러가 저장을 마치고 close 를 부를 때까지) 최대 waitMs 기다린다.
+     * @returns 멈춘 답의 수
+     */
+    async stopAll(waitMs: number): Promise<number> {
+        this.beginStop();
+        const running = [...this.handling];
+        for (const entry of running) if (!entry.finished) entry.abortController.abort();
+        const until = Date.now() + waitMs;
+        while (this.handling.size > 0 && Date.now() < until) await new Promise((r) => { setTimeout(r, STOP_POLL_MS); });
+        if (running.length > 0) log.info(`[WsStream] 서버 종료 → 생성 중단: ${running.length}개, 저장을 기다리지 못한 것 ${this.handling.size}개`);
+        return running.length;
     }
 
     private scheduleRetention(entry: StreamEntry): void {
