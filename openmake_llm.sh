@@ -185,7 +185,7 @@ readonly CANARY_STOP_GRACE_SEC="${_canary_stop_grace:-15}"   # 카나리 정상 
 _canary_release_dir="${CANARY_RELEASE_DIR:-$(env_line CANARY_RELEASE_DIR)}"
 readonly CANARY_RELEASE_DIR="${_canary_release_dir:-$SCRIPT_DIR/.releases}"
 _canary_keep="${CANARY_KEEP_RELEASES:-$(env_line CANARY_KEEP_RELEASES)}"
-readonly CANARY_KEEP_RELEASES="${_canary_keep:-3}"
+readonly CANARY_KEEP_RELEASES="${_canary_keep:-5}"
 
 # ── 색상 출력 ────────────────────────────────────────────────────────────────
 if [[ -t 1 ]]; then
@@ -1259,19 +1259,22 @@ canary_backup_dist() {
     }
     log_ok "백업 완료 ($(du -h "$out" | cut -f1))"
     CANARY_BACKUP_FILE="$out"
+}
 
-    # 보존 개수 초과분 정리 (오래된 것부터, mtime 기준). bash 3.2(macOS 시스템 bash)에도
-    # 동작하도록 배열 적재 빌트인 대신 while-read 루프를 쓴다.
-    local -a old=()
-    local f
-    while IFS= read -r f; do
-        old+=("$f")
-    done < <(find "$CANARY_RELEASE_DIR" -maxdepth 1 -name 'pre-canary-*.tar.gz' -type f -print0 \
-        | xargs -0 ls -1t 2>/dev/null | tail -n "+$((CANARY_KEEP_RELEASES + 1))")
-    if [[ "${#old[@]}" -gt 0 ]]; then
-        rm -f "${old[@]}"
-        log_info "${#old[@]}개 오래된 릴리스 백업 정리 (보존 ${CANARY_KEEP_RELEASES}개)"
+# 오래된 스냅샷 정리 — 전환 뒤 상태 확인까지 통과한 다음에만 부른다. 이름이 정확히 맞는 일반 파일만 보고,
+# 이번 배포가 되돌릴 때 쓰는 스냅샷은 개수와 상관없이 남긴다. 순서는 이름의 날짜·시각이다.
+canary_prune_releases() {
+    if [[ ! "$CANARY_KEEP_RELEASES" =~ ^[0-9]{1,6}$ ]]; then
+        log_warn "CANARY_KEEP_RELEASES 가 숫자가 아닙니다($CANARY_KEEP_RELEASES) — 아무것도 지우지 않습니다"; return 0
     fi
+    local keep=$((10#$CANARY_KEEP_RELEASES)) d8='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]' d6='[0-9][0-9][0-9][0-9][0-9][0-9]' n=0 f
+    [[ "$keep" -gt 0 && -d "$CANARY_RELEASE_DIR" ]] || return 0
+    while IFS= read -r f; do
+        [[ "$f" != "${CANARY_BACKUP_FILE:-}" ]] || continue
+        rm -f "$f"; n=$((n + 1))
+        log_info "오래된 릴리스 백업 삭제: $f"
+    done < <(find "$CANARY_RELEASE_DIR" -maxdepth 1 -name "pre-canary-$d8-$d6-*.tar.gz" -type f 2>/dev/null | LC_ALL=C sort -r | tail -n "+$((keep + 1))")
+    [[ "$n" -eq 0 ]] || log_ok "오래된 릴리스 백업 ${n}개 삭제 (최근 ${keep}개 보존)"
 }
 
 canary_restore_dist() {
@@ -1470,6 +1473,8 @@ EOF
 
     log_step "Caddy 설정 동기화"
     sync_caddyfile
+
+    canary_prune_releases || log_warn "오래된 릴리스 백업을 정리하지 못했습니다"
 
     echo ""
     log_ok "Canary Deploy 완료 — 카나리 검증을 통과한 빌드가 운영에 반영되었습니다"

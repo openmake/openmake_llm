@@ -57,8 +57,8 @@ ok "install(옛 번들): build:packages 안내" '[[ "$install_out" == *"npm run 
 
 # ── canary 롤백 스냅샷: 패키지 산출물까지 담고, 옛 스냅샷으로는 지금 패키지 산출물을 지우지 않는다 ──
 FN="$TMP/canary-fns.sh"
-sed -n '/^canary_artifact_dirs() {/,/^}/p; /^canary_backup_dist() {/,/^}/p; /^canary_restore_dist() {/,/^}/p' "$ROOT/openmake_llm.sh" > "$FN"
-ok "canary: 함수 3개를 찾았다" '[[ "$(grep -c "^canary_[a-z_]*() {" "$FN")" == 3 ]]'
+sed -n '/^canary_artifact_dirs() {/,/^}/p; /^canary_backup_dist() {/,/^}/p; /^canary_restore_dist() {/,/^}/p; /^canary_prune_releases() {/,/^}/p' "$ROOT/openmake_llm.sh" > "$FN"
+ok "canary: 함수 4개를 찾았다" '[[ "$(grep -c "^canary_[a-z_]*() {" "$FN")" == 4 ]]'
 SD="$TMP/app"; mkdir -p "$SD/apps/api/dist" "$SD/apps/web/.next" "$SD/packages/config/dist"
 canary() (
     log_info() { :; }; log_ok() { :; }; log_warn() { :; }; log_err() { echo "ERR $*" >&2; }
@@ -86,6 +86,19 @@ OLD_SNAP="$TMP/pre-canary-legacy.tar.gz"; ( cd "$SD" && tar -czf "$OLD_SNAP" app
 put new
 canary eval 'CANARY_BACKUP_FILE="'"$OLD_SNAP"'"; canary_restore_dist' >/dev/null 2>&1
 eq "canary(옛 스냅샷): API·웹만 되돌리고 패키지 산출물은 남는다" "$(state)" "old/old/new"
+
+# ── 스냅샷 정리: 전환에 성공한 뒤에만, 이름이 맞는 것만, 이번에 되돌릴 때 쓰는 것은 늘 남긴다 ──
+REL="$TMP/releases"
+seed_rel() { rm -rf "$REL"; mkdir -p "$REL"; local d; for d in 1 2 3 4 5 6 7; do : > "$REL/pre-canary-2026020$d-000000-abc.tar.gz"; done; : > "$REL/pre-canary-keep.tar.gz"; : > "$REL/note.txt"; }
+rel_left() { local f; for f in "$REL"/pre-canary-2026020*.tar.gz; do f="${f##*-2026020}"; printf '%s' "${f%%-*}"; done; printf '|%s' "$(find "$REL" -name 'pre-canary-keep.tar.gz' -o -name note.txt | wc -l | tr -d ' ')"; }
+seed_rel; canary canary_prune_releases; eq "정리: 최근 5개와 이름이 다른 것" "$(rel_left)" "34567|2"
+seed_rel; canary eval 'CANARY_BACKUP_FILE="$CANARY_RELEASE_DIR/pre-canary-20260201-000000-abc.tar.gz"; canary_prune_releases'; eq "정리: 되돌릴 때 쓰는 것은 남긴다" "$(rel_left)" "134567|2"
+seed_rel; canary eval 'CANARY_KEEP_RELEASES=0; canary_prune_releases'; eq "정리: 0 은 지우지 않는다" "$(rel_left)" "1234567|2"
+seed_rel; canary eval 'CANARY_KEEP_RELEASES=x; canary_prune_releases'; eq "정리: 숫자가 아니면 지우지 않는다" "$(rel_left)" "1234567|2"
+seed_rel; canary eval 'CANARY_KEEP_RELEASES=1; canary_backup_dist' >/dev/null 2>&1; eq "백업을 만들 때는 지우지 않는다" "$(rel_left)" "1234567|2"
+# shellcheck disable=SC2034  # 아래 ok 의 식이 읽는다
+DEP="$(sed -n '/^cmd_canary_deploy() {/,/^}/p' "$ROOT/openmake_llm.sh")"
+ok "정리는 전환 뒤 상태 확인 다음에 한 번만" '[[ "$(grep -c canary_prune_releases "$ROOT/openmake_llm.sh")" == 2 && "$(grep -n "canary_prune_releases" <<<"$DEP" | cut -d: -f1)" -gt "$(grep -n "wait_for_app_with_logs" <<<"$DEP" | tail -1 | cut -d: -f1)" ]]'
 
 printf 'build-artifacts.test: %d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

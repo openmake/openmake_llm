@@ -314,6 +314,7 @@
     "scripts/airgap/build-artifacts.test.sh": "pipeline",
     "scripts/backups/db-backup.sh": "pipeline",
     "scripts/backups/db-restore.sh": "pipeline",
+    "scripts/backups/prune-update-backups.sh": "pipeline",
     "scripts/reboot-drill-verify.sh": "pipeline",
     "packages/api-client/src/index.ts": "web",
     "packages/config/src/browser-flow.ts": "bridge",

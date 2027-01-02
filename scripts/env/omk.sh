@@ -950,6 +950,28 @@ env_backup_run() { # $1=env [추가 인자…]
     [[ -x "$ldir/scripts/backups/db-backup.sh" ]] || { log_warn "$ldir 에 db-backup.sh 가 없습니다"; return 1; }
     ( cd "$ldir" && BACKUP_DIR="$(backup_dir "$env")" ./scripts/backups/db-backup.sh "$@" )
 }
+# 백업 폴더가 $OMK_ROOT 안인가 — 밖(.env 의 BACKUP_DIR 로 옮긴 곳)에서는 개수로 지우는 정리를 하지 않는다(14일 규칙만)
+backup_dir_inside() {
+    local dir root; dir="$(backup_dir "$1")"
+    mkdir -p "$dir" 2>/dev/null && dir="$(cd -P "$dir" 2>/dev/null && pwd -P)" && root="$(cd -P "$OMK_ROOT" 2>/dev/null && pwd -P)" && [[ "$dir" == "$root"/* ]]
+}
+# 새 판을 올리기 전의 백업. 표시는 환경 변수로 전한다 — 이때 도는 것은 아직 옛 판의 db-backup.sh 라 모르는 인자를 주면 실패한다.
+env_backup_pre_update() {
+    if backup_dir_inside "$1"; then ( export BACKUP_PRE_UPDATE=1; env_backup_run "$1" ); else env_backup_run "$1"; fi
+}
+# 올리기 전 백업의 정리 — 지금 도는 서버가 올린 커밋이라고 답한 뒤에만. 정리하지 못해도 올리기는 성공이다.
+env_backup_prune() {
+    local env="$1" ldir i; ldir="$(llm_dir "$env")"
+    [[ -f "$ldir/scripts/backups/prune-update-backups.sh" ]] && backup_dir_inside "$env" || return 0
+    for i in 1 2 3 4 5 6; do
+        if declare -F pipeline_identity >/dev/null && ( pipeline_identity "$env" "$(git -C "$ldir" rev-parse HEAD)" ) >/dev/null 2>&1; then
+            ( cd "$ldir" && BACKUP_DIR="$(backup_dir "$env")" bash scripts/backups/prune-update-backups.sh ) || log_warn "오래된 올리기 전 백업을 정리하지 못했습니다 ($env)"
+            return 0
+        fi
+        [[ $i -eq 6 ]] || sleep "${OMK_BACKUP_PRUNE_INTERVAL:-5}"
+    done
+    log_warn "지금 도는 서버가 올린 판인지 확인하지 못해 오래된 백업을 지우지 않았습니다 ($env)"
+}
 cmd_env_backup() { # env [--schedule ['CRON']] [--off] [--list] [--dry-run]
     local env="$1"; shift; local mode="run" cron="$OMK_BACKUP_CRON" ldir name
     ldir="$(llm_dir "$env")"; name="$(backup_name "$env")"
@@ -2395,7 +2417,7 @@ cmd_env_update_unlocked() {
             [[ -z "$(git -C "$ldir" status --porcelain)" ]] || die "$ldir 에 커밋되지 않은 변경이 있습니다 — 정리한 뒤 다시 실행하세요"
             # 릴리스를 따르는 환경은 실사용 데이터를 갖는다 — 새 버전(마이그레이션)을 올리기 전에 덤프를 떠 둔다.
             if [[ $no_backup -eq 0 ]]; then
-                env_backup_run "$env" || die "올리기 전 백업 실패 — 고친 뒤 다시 실행하세요 (건너뛰려면 --no-backup)"
+                env_backup_pre_update "$env" || die "올리기 전 백업 실패 — 고친 뒤 다시 실행하세요 (건너뛰려면 --no-backup)"
             fi
             local rel_before; rel_before="$(git -C "$ldir" rev-parse HEAD 2>/dev/null || true)"
             git -C "$ldir" merge -q --ff-only "$RELEASE_TAG" || die "릴리스 $RELEASE_TAG 로 fast-forward 할 수 없습니다 ($ldir)"
@@ -2431,6 +2453,7 @@ cmd_env_update_unlocked() {
     [[ $RUNTIME_CHANGED -eq 0 && $LITELLM_CHANGED -eq 0 && $OPS_CHANGED -eq 0 && $DGX_SYNC_CHANGED -eq 0 ]] || ( cd "$ldir" && ./openmake_llm.sh restart < /dev/null | cat ) || log_warn "API 재시작 실패 — 'omk env start $env'"
     if [[ $redeploy -eq 1 ]]; then bench_update "$env" --force; else bench_update "$env"; fi
     [[ -f "$(proxy_dir)/caddy.d/$env.caddy" ]] && { proxy_render "$env"; proxy_start_or_reload; https_export_root_ca; }
+    [[ "$track" != "release" ]] || env_backup_prune "$env"
     log_ok "$env 갱신 완료"
 }
 

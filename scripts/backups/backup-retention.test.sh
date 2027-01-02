@@ -12,7 +12,7 @@ eq() { if [[ "$2" == "$3" ]]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); prin
 
 REPO="$TMP/repo"; mkdir -p "$REPO/scripts/backups"
 mkdir -p "$REPO/scripts/lib"; cp "$HERE/../lib/colima.sh" "$REPO/scripts/lib/"
-cp "$HERE/db-backup.sh" "$HERE/db-restore.sh" "$HERE/backup-lib.sh" "$REPO/scripts/backups/"
+cp "$HERE/db-backup.sh" "$HERE/db-restore.sh" "$HERE/backup-lib.sh" "$HERE/prune-update-backups.sh" "$REPO/scripts/backups/"
 BIN="$TMP/bin"; mkdir -p "$BIN"
 # 가짜 docker — 대상 컨테이너가 떠 있다고 답하고, pg_dump 는 바이트를 내고, pg_restore --list 는 성공한다
 cat > "$BIN/docker" <<'EOS'
@@ -66,6 +66,38 @@ eq "restore default: staging 이 더 최신이어도 자기 것" "$(latest "")" 
 eq "restore staging" "$(latest staging)" "$BK/openmake_llm-staging-20260101-000000.dump"
 rm -f "$BK"/openmake_llm-2026*.dump
 eq "restore default: 자기 백업이 없으면 남의 것을 고르지 않는다" "$(latest "")" ""
+
+# ── 올리기 전 백업: 표시를 남기고 그때는 아무것도 지우지 않는다. 표시가 있으면 보존 기간으로도 지우지 않는다 ──
+seed; BACKUP_PRE_UPDATE=1 backup ""
+eq "올리기 전: 오래된 것도 그대로" "$(remaining)" \
+   "openmake_llm-20260101-000000.dump openmake_llm-manual.dump openmake_llm-qa-2-20260101-000000.dump openmake_llm-qa-20260101-000000.dump openmake_llm-staging-20260101-000000.dump "
+eq "올리기 전: 새 덤프에 표시" "$(for f in "$BK"/openmake_llm-"$(date +%Y%m%d)"-*.dump.pre-update; do [[ -f "$f" && -f "${f%.pre-update}" ]] && echo 1; done)" "1"
+seed; : > "$BK/openmake_llm-20260101-000000.dump.pre-update"; backup ""
+eq "매일 백업: 표시가 있는 오래된 덤프는 남긴다" "$([[ -f "$BK/openmake_llm-20260101-000000.dump" ]] && echo 1)" "1"
+eq "매일 백업에는 표시가 없다" "$(find "$BK" -name "openmake_llm-$(date +%Y%m%d)-*.pre-update" | wc -l | tr -d ' ')" "0"
+
+# ── 정리: 표시가 있는 자기 덤프만 이름의 시각 순서로 세고, 지운 것을 알린다 ──
+pre() { : > "$BK/$1"; : > "$BK/$1.pre-update"; }
+seed_pre() {
+    seed; local d
+    for d in 1 2 3 4 5 6 7; do pre "openmake_llm-2026020$d-000000.dump"; done
+    touch -t 202701010000 "$BK/openmake_llm-20260201-000000.dump"      # 수정 시각은 최신이어도 이름이 가장 오래됐다
+    : > "$BK/openmake_llm-20260108-000000.dump"                         # 매일 백업
+    pre openmake_llm-manual.dump; pre openmake_llm-qa-20260101-000000.dump
+    : > "$TMP/outside.dump"; ln -sf "$TMP/outside.dump" "$BK/openmake_llm-20250101-000000.dump"; : > "$BK/openmake_llm-20250101-000000.dump.pre-update"
+}
+prune() { BACKUP_DIR="$BK" OMK_INSTANCE="" BACKUP_KEEP_PRE_UPDATE="${1-}" bash "$REPO/scripts/backups/prune-update-backups.sh" </dev/null 2>&1; }
+pre_left() { local f; for f in "$BK"/openmake_llm-2026020*.dump; do [[ -e "$f" ]] && printf '%s' "${f: -13:1}"; done; }
+others() { local f n=0; for f in "$BK"/openmake_llm-{20260108-000000,manual,qa-20260101-000000,20260101-000000,20250101-000000}.dump "$TMP/outside.dump"; do [[ -e "$f" ]] && n=$((n+1)); done; echo "$n"; }
+seed_pre; out="$(prune)"
+eq "정리: 기본은 최근 5개" "$(pre_left)" "34567"
+eq "정리: 매일 백업·손으로 둔 것·다른 인스턴스·링크는 그대로" "$(others)" "6"
+eq "정리: 표시도 함께 지운다" "$(find "$BK" -name 'openmake_llm-2026020*.pre-update' | wc -l | tr -d ' ')" "5"
+eq "정리: 지운 파일을 알린다" "$(grep -c '삭제: .*openmake_llm-2026020[12]-000000.dump$' <<<"$out")" "2"
+seed_pre; prune 2 >/dev/null; eq "정리: 개수를 바꾼다" "$(pre_left)" "67"
+seed_pre; prune 0 >/dev/null; eq "정리: 0 은 지우지 않는다" "$(pre_left)" "1234567"
+seed_pre; out="$(prune abc)"; eq "정리: 숫자가 아니면 지우지 않고 알린다" "$(pre_left)|$(grep -c WARN <<<"$out")" "1234567|1"
+seed_pre; printf 'BACKUP_KEEP_PRE_UPDATE=3\n' > "$REPO/.env"; prune >/dev/null; rm -f "$REPO/.env"; eq "정리: .env 의 개수" "$(pre_left)" "567"
 
 printf 'backup-retention.test: %d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]
