@@ -346,7 +346,7 @@ export interface MCPServerConfig {
     alias_server_key?: string;
     /** 이 서버를 설치한 확장 이름(manifest_meta.extensionName) — 도구 이름 별칭 해석용 */
     alias_extension_name?: string;
-    /** 설치를 마치려고 한 번 띄우는 것(DB 에 없는 값) — 샌드박스의 메모리 상한만 올린다 */
+    /** 설치를 마치려고 한 번 띄우는 것(DB 에 없는 값) — 샌드박스의 메모리 상한과 연결 제한만 올린다 */
     installing?: boolean;
     /** 이번 시작의 ID(DB 에 없는 값) — 컨테이너에 라벨로 붙는다 */
     startId?: string;

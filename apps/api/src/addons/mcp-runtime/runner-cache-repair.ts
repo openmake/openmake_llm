@@ -39,6 +39,10 @@ export type RunnerCacheSkipReason =
     | 'sandbox_off'
     /** 샌드박스는 켜져 있으나 docker 를 찾지 못했다 */
     | 'docker_unavailable'
+    /** 그 서버의 캐시 볼륨을 쓰는 컨테이너가 있다 */
+    | 'in_use'
+    /** 지우기 전에 시작이 멈췄다 */
+    | 'stopped'
     /** 정리 컨테이너가 실패했다(시간 초과 포함) */
     | 'failed';
 
@@ -120,11 +124,11 @@ export async function removeContainers(label: string, deps: RunnerCacheRepairDep
  * 그 서버의 캐시 볼륨에서 `script` 를 돌리고 출력을 돌려준다. 성공이든 실패든 컨테이너가 없어진 것을 확인한 뒤에 끝난다 — 시간 초과로
  * 실패한 정리가 뒤늦게 이어져 다음 설치와 겹치지 않게. 실패했거나 확인하지 못하면 throw.
  */
-export async function runInRunnerCache(serverId: string, script: string, args: string[], deps: RunnerCacheRepairDeps = {}, labels: string[] = []): Promise<string> {
+export async function runInRunnerCache(serverId: string, script: string, args: string[], deps: RunnerCacheRepairDeps = {}): Promise<string> {
     const cfg = (deps.config ?? defaultSandboxConfig)();
     if (!cfg.dockerPath) throw new Error('docker 를 찾지 못했다');
     const own = sandboxStartLabel(randomUUID());
-    const command = runnerCacheContainerArgs(serverId, cfg, script, args, [own, ...labels]);
+    const command = runnerCacheContainerArgs(serverId, cfg, script, args, [own]);
     try {
         return await (deps.dockerExec ?? defaultDockerExec)(cfg.dockerPath, command, MCP_RUNNER_CACHE_REPAIR.TIMEOUT_MS);
     } finally {
@@ -132,11 +136,23 @@ export async function runInRunnerCache(serverId: string, script: string, args: s
     }
 }
 
+/** 그 볼륨을 쓰는 컨테이너 — 다른 프로세스가 띄운 것과 멈춘 것도 센다 */
+async function volumeUsers(volume: string, dockerPath: string, deps: RunnerCacheRepairDeps): Promise<string[]> {
+    const ids = await (deps.dockerExec ?? defaultDockerExec)(dockerPath, ['ps', '-aq', '--filter', `volume=${volume}`], MCP_INSTALL_RECOVERY.DOCKER_TIMEOUT_MS);
+    return ids.split(/\s+/).filter(Boolean);
+}
+
+/** 깨진 캐시로 실패한 시작 */
+export interface FailedStart {
+    startId: string;
+    stopped: () => boolean;
+}
+
 /**
  * 연결 실패(`error` — 서버 출력 요약이 붙은 원래 오류)가 깨진 npx 캐시면 그 서버 캐시 볼륨의 그 폴더만 치운다.
  * throw 하지 않는다 — 못 치운 이유를 돌려준다.
  */
-export async function repairBrokenRunnerCache(serverId: string, error: unknown, deps: RunnerCacheRepairDeps = {}): Promise<RunnerCacheRepairOutcome> {
+export async function repairBrokenRunnerCache(serverId: string, error: unknown, failed: FailedStart, deps: RunnerCacheRepairDeps = {}): Promise<RunnerCacheRepairOutcome> {
     const broken = brokenNpxCache(error);
     if (!broken) return { repaired: false, reason: 'not_broken_npx_cache' };
     const cfg = (deps.config ?? defaultSandboxConfig)();
@@ -144,6 +160,10 @@ export async function repairBrokenRunnerCache(serverId: string, error: unknown, 
     if (broken.cacheDir !== SANDBOX_NPM_CACHE_DIR) return { repaired: false, reason: 'outside_sandbox_cache', detail: broken.cacheDir };
     if (!cfg.dockerPath) return { repaired: false, reason: 'docker_unavailable' };
     try {
+        await removeContainers(sandboxStartLabel(failed.startId), deps);
+        const users = await volumeUsers(sandboxCacheVolumeName(serverId, cfg.cacheVolume), cfg.dockerPath, deps);
+        if (users.length > 0) return { repaired: false, reason: 'in_use', detail: users.join(' ') };
+        if (failed.stopped()) return { repaired: false, reason: 'stopped' };
         await runInRunnerCache(serverId, REMOVE_ENTRY_SCRIPT, [broken.entry], deps);
         return { repaired: true, entry: broken.entry };
     } catch (e) {

@@ -54,7 +54,7 @@ interface SandboxInput {
      * 그 자리로 바꾼다. 없으면(null) `${CLAUDE_PLUGIN_ROOT}` 를 쓰는 서버는 거절한다. 격리 없이는 쓰지 않는다.
      */
     bundleDir?: string | null;
-    /** 설치를 마치려고 한 번 띄우는 것 — 메모리 상한만 올린다(install-recovery) */
+    /** 설치를 마치려고 한 번 띄우는 것 — 메모리 상한과 연결 제한만 올린다(install-recovery) */
     installing?: boolean;
     /** 이번 시작의 ID — 이 시작이 띄운 컨테이너만 찾을 때 쓴다(install-recovery) */
     startId?: string;

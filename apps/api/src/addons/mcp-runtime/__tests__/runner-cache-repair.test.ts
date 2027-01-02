@@ -67,50 +67,94 @@ describe('runnerCacheContainerArgs — 고정 조립', () => {
     });
 });
 
+const FAILED = { startId: 'f-1', stopped: () => false };
+
 describe('repairBrokenRunnerCache', () => {
-    it('깨진 npx 캐시 — 정리 컨테이너를 한 번 돌리고, 없어진 것을 확인한 뒤 치운 폴더 이름을 돌려준다', async () => {
-        const dockerExec = jest.fn().mockResolvedValue('');
-        await expect(repairBrokenRunnerCache('srv-1', BROKEN, { config, dockerExec })).resolves.toEqual({ repaired: true, entry: 'd48a43ed96baaf3a' });
-        const [[docker, run, timeout], [, ps]] = dockerExec.mock.calls as Array<[string, string[], number]>;
-        expect([docker, timeout, dockerExec.mock.calls.length]).toEqual(['/usr/local/bin/docker', MCP_RUNNER_CACHE_REPAIR.TIMEOUT_MS, 2]);
+    /** docker 가 본 일을 순서대로 적는다 — 실패한 시작의 컨테이너 수, 볼륨을 쓰는 컨테이너를 정한다 */
+    function docker(over: { failed?: string[]; users?: string; fail?: string } = {}) {
+        const log: string[] = [];
+        const failed = [...(over.failed ?? [''])];
+        const dockerExec = jest.fn(async (_d: string, args: string[]): Promise<string> => {
+            const filters = valuesOf(args, '--filter');
+            const step = args[0] !== 'ps' ? args[0] : filters.includes('label=openmake.startId=f-1') ? '실패한 시작' : filters.some((f) => f.startsWith('volume=')) ? '볼륨' : '정리 확인';
+            log.push(step);
+            if (step === over.fail) throw new Error(`${step} 실패`);
+            if (step === '실패한 시작') return failed.length > 1 ? failed.shift() as string : failed[0];
+            return step === '볼륨' ? over.users ?? '' : '';
+        });
+        return { log, dockerExec, repair: (stopped = () => false) => repairBrokenRunnerCache('srv-1', BROKEN, { ...FAILED, stopped }, { config, dockerExec, sleep: async () => undefined }) };
+    }
+
+    it('실패한 시작의 컨테이너가 없어지고 볼륨을 쓰는 것이 없을 때, 그 폴더만 치우고 정리 컨테이너도 없어진 것을 확인한다', async () => {
+        const t = docker({ failed: ['aa\n', ''] });
+        await expect(t.repair()).resolves.toEqual({ repaired: true, entry: 'd48a43ed96baaf3a' });
+        expect(t.log).toEqual(['실패한 시작', 'rm', '실패한 시작', '볼륨', 'run', '정리 확인']);
+        const calls = t.dockerExec.mock.calls as unknown as Array<[string, string[], number]>;
+        // 이 프로세스의 것만이 아니라 그 볼륨을 쓰는 모든 컨테이너를 본다
+        expect(calls[3][1]).toEqual(['ps', '-aq', '--filter', 'volume=openmake-mcp-cache-srv-1']);
+        const [docker_, run, timeout] = calls[4];
+        expect([docker_, timeout]).toEqual(['/usr/local/bin/docker', MCP_RUNNER_CACHE_REPAIR.TIMEOUT_MS]);
         expect(run.slice(run.indexOf('--entrypoint'))).toEqual(removal('srv-1', 'd48a43ed96baaf3a').slice(run.indexOf('--entrypoint')));
-        // 다른 서버의 설치를 정리할 때 함께 없어지지 않게 설치 라벨은 붙이지 않는다
         expect(valuesOf(run, '--label')).toEqual(['openmake.role=mcp-sandbox', 'openmake.pid=4321', expect.stringMatching(/^openmake\.startId=[0-9a-f-]{36}$/)]);
-        expect(valuesOf(ps, '--filter')).toEqual([`label=${valuesOf(run, '--label')[2]}`, 'label=openmake.pid=4321']);
+        expect(valuesOf(calls[5][1], '--filter')).toEqual([`label=${valuesOf(run, '--label')[2]}`, 'label=openmake.pid=4321']);
+    });
+
+    it('볼륨을 쓰는 컨테이너가 있으면 지우지 않는다', async () => {
+        const t = docker({ users: 'dd\nee\n' });
+        await expect(t.repair()).resolves.toEqual({ repaired: false, reason: 'in_use', detail: 'dd ee' });
+        expect(t.log).not.toContain('run');
+    });
+
+    it('지우기 전에 멈췄으면 지우지 않는다', async () => {
+        const t = docker();
+        await expect(t.repair(() => true)).resolves.toEqual({ repaired: false, reason: 'stopped' });
+        expect(t.log).not.toContain('run');
+    });
+
+    it.each(['실패한 시작', '볼륨'])('%s 을 확인하지 못하면 지우지 않는다', async (fail) => {
+        const t = docker({ fail });
+        await expect(t.repair()).resolves.toEqual({ repaired: false, reason: 'failed', detail: `${fail} 실패` });
+        expect(t.log).not.toContain('run');
+    });
+
+    it('실패한 시작의 컨테이너가 사라지지 않으면 지우지 않는다', async () => {
+        const t = docker({ failed: ['aa'] });
+        await expect(t.repair()).resolves.toMatchObject({ repaired: false, reason: 'failed' });
+        expect(t.log).not.toContain('run');
     });
 
     it('샌드박스가 꺼진 설치(호스트 npx)는 건드리지 않고 이유만 돌려준다', async () => {
         const dockerExec = jest.fn();
         const hostBroken = brokenAt('/Users/user/.npm/_npx/0f1e2d3c/package.json');
-        await expect(repairBrokenRunnerCache('srv-1', hostBroken, { config: () => ({ ...cfg, enabled: false, dockerPath: null }), dockerExec }))
+        await expect(repairBrokenRunnerCache('srv-1', hostBroken, FAILED, { config: () => ({ ...cfg, enabled: false, dockerPath: null }), dockerExec }))
             .resolves.toEqual({ repaired: false, reason: 'sandbox_off' });
         expect(dockerExec).not.toHaveBeenCalled();
     });
 
     it('출력의 캐시 폴더가 컨테이너의 npm 캐시가 아니면 지우지 않는다', async () => {
         const dockerExec = jest.fn();
-        await expect(repairBrokenRunnerCache('srv-1', brokenAt('/root/.npm/_npx/0f1e2d3c/package.json'), { config: () => cfg, dockerExec }))
+        await expect(repairBrokenRunnerCache('srv-1', brokenAt('/root/.npm/_npx/0f1e2d3c/package.json'), FAILED, { config: () => cfg, dockerExec }))
             .resolves.toEqual({ repaired: false, reason: 'outside_sandbox_cache', detail: '/root/.npm' });
         expect(dockerExec).not.toHaveBeenCalled();
     });
 
     it('docker 를 못 찾으면 지우지 않는다', async () => {
         const dockerExec = jest.fn();
-        await expect(repairBrokenRunnerCache('srv-1', BROKEN, { config: () => ({ ...cfg, dockerPath: null }), dockerExec }))
+        await expect(repairBrokenRunnerCache('srv-1', BROKEN, FAILED, { config: () => ({ ...cfg, dockerPath: null }), dockerExec }))
             .resolves.toEqual({ repaired: false, reason: 'docker_unavailable' });
         expect(dockerExec).not.toHaveBeenCalled();
     });
 
     it('정리 컨테이너가 실패해도 throw 하지 않고 failed 를 돌려준다', async () => {
         const dockerExec = jest.fn().mockRejectedValue(new Error('Unable to find image'));
-        await expect(repairBrokenRunnerCache('srv-1', BROKEN, { config: () => cfg, dockerExec }))
+        await expect(repairBrokenRunnerCache('srv-1', BROKEN, FAILED, { config: () => cfg, dockerExec }))
             .resolves.toEqual({ repaired: false, reason: 'failed', detail: 'Unable to find image' });
     });
 
     it('깨진 npx 캐시가 아닌 실패는 아무것도 하지 않는다', async () => {
         const dockerExec = jest.fn();
         const other = withStderrCause(new Error('MCP error -32000: Connection closed'), 'Error: Cannot find module \'/app/index.js\'');
-        await expect(repairBrokenRunnerCache('srv-1', other, { config: () => cfg, dockerExec })).resolves.toEqual({ repaired: false, reason: 'not_broken_npx_cache' });
+        await expect(repairBrokenRunnerCache('srv-1', other, FAILED, { config: () => cfg, dockerExec })).resolves.toEqual({ repaired: false, reason: 'not_broken_npx_cache' });
         expect(dockerExec).not.toHaveBeenCalled();
     });
 });
