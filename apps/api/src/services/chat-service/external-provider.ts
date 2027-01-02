@@ -24,6 +24,7 @@ import { buildExternalMessages } from './external-messages';
 import { withHistoryArtifacts } from './history-artifacts';
 import { buildChatProvenance, CHAT_EMPTY_ANSWER_CODE, chatErrorCodeOf, classifyChatOutcome, recordChatRequestFireAndForget } from './chat-request-recorder';
 import { getEmptyAnswerNotice } from '../../prompts/chat-empty-answer';
+import { getOutputLimitNotice } from '../../prompts/chat-output-limit';
 import { captureReplay } from '../../observability/replay-capture';
 import { createToolBatchState, noteSearchResultUrls, resolveToolCallNames, runToolCallBatch } from './external-tool-batch';
 import { carriedToolMessages, noteToolTurn } from './fallback-tool-ledger';
@@ -42,6 +43,8 @@ import { appendDeterministicBlocks } from './external-deterministic-append';
 import { DelegationNotMadeError } from './confirmed-delegation';
 import { delegatedResult } from './delegated-turn';
 import { createThinkingCap } from './thinking-cap';
+import { dropUnfinishedCalls, limitEndOf } from './output-limit';
+import type { CallEnd } from '../../llm/call-limits';
 import { toolRouteOf } from '../../llm/external-tool-policy';
 import { withoutAnsweredChoices } from './install-intent';
 
@@ -203,6 +206,8 @@ export async function runExternalStream(
     let errorCode: string | null = null;
     /** 본문 없이 끝나 안내문으로 답했는가(하네스 C3) — 요청 기록을 정상 완료와 구분한다 */
     let emptyAnswer: { reasoningOnly: boolean } | null = null;
+    /** 마지막 턴이 길이로 끝났으면 그 까닭 */
+    let endedBy: CallEnd | null = null;
     let result: import('../../providers/i-provider').ChatStreamResult | undefined;
     let inputTokensTotal = 0;
     let outputTokensTotal = 0;
@@ -325,7 +330,7 @@ export async function runExternalStream(
                 // 추론만 이어져 끊은 호출은 본문 없이 끝난 턴이다 — 아래 빈 응답 방어가 추론도 끄고 다시 답하게 한다
                 const cutTurn = cap.cut();
                 if (cutTurn) thinkingOff = true;
-                const streamed = cutTurn ?? received;
+                const streamed = dropUnfinishedCalls(cutTurn ?? received);
                 result = streamed;
                 toolRouter.afterResult(streamed, turnTools);
                 // 강제 도구 대신 본문·다른 도구로 끝났으면 내부 전환·중단(enforce). 빈 턴은 null — 아래 빈 응답 규칙이 맡는다
@@ -342,7 +347,9 @@ export async function runExternalStream(
                 // 한 번 더 유도해 답변 본문을 강제한다. (재시도는 1회 — suppressTools 진입 후 break)
                 const noText = !(result.content && result.content.trim());
                 const noTools = !result.toolCalls || result.toolCalls.length === 0;
-                if (!suppressTools && noText && noTools) {
+                // 길이로 끝난 턴은 다시 묻지 않는다 — 또 그만큼 쓴다
+                endedBy = limitEndOf(result);
+                if (!suppressTools && noText && noTools && !endedBy) {
                     // 확정한 위임인데 모델이 작업 목표를 쓰지 못했다 — 아래 강제 도구 규칙(실패로 끝낼 수 있다) 대신 일반 경로로 답한다
                     if (delegating && turn === 0) throw new DelegationNotMadeError('모델이 작업 목표를 쓰지 못했다', thinkingOff);
                     // 필수 도구를 쓰기 전 확정된 빈 stop 은 재질문 대신 내부 전환(외부 하네스 P1 — enforce + EXTERNAL_EMPTY_FALLBACK)
@@ -505,6 +512,12 @@ export async function runExternalStream(
             throwIfAborted(req, result.toolCalls?.length ?? 0);
         }
 
+        // 길이로 끝난 답이면 왜 끝났는지 답 끝에 알린다
+        if (endedBy) {
+            const notice = `${result.content?.trim() ? '\n\n' : ''}${getOutputLimitNotice(endedBy, ctx.resolvedLanguage || req.userLanguagePreference)}`;
+            onToken(notice, undefined);
+            result = { ...result, content: `${result.content ?? ''}${notice}` };
+        }
         // D. 본문 없이 끝난 턴(하네스 C3): 위 B 의 재요청도 본문 없이(추론만 또는 아무것도 없이) 끝났으면 추론을 답변으로 올리지 않는다
         // (CLAUDE.md "추론만 나온 턴" — 종전 최후 수단은 깨진 추론이 답변으로 저장됐다). 붙일 결정적 답(미디어·통합 블록·산출물·도구 답변)도
         // 없으면 정해진 안내문을 본문으로 보내고 기록에 EMPTY_ANSWER 로 남긴다. 추론은 thinking 채널에만 남는다.

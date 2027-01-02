@@ -32,13 +32,15 @@ import { streamChat, nonStreamChat } from './stream-parser';
 import { isCutAnswer } from './stream-abort';
 import { defaultStallLimits, withStallWatch, type StreamStallLimits } from './stream-stall';
 import { ProviderError } from '../providers/provider-errors';
+import { createCallLimiter, endedByLimit, withOutputCap } from './call-limits';
+import { deltaText } from './stream-delta';
 import { buildExtraBody } from './reasoning-adapter';
 import { buildSchedulingFields, mergeExtraBody } from './scheduling-fields';
 import { applyLocalSamplingPreset } from './sampling-preset';
 import { applyLocalToolStrict } from './tool-strict';
 import { selectModelByCapacityExact, estimateMessageTokens, estimateTokens } from './model-pool';
 import { QUOTA_RESERVE } from '../config/runtime-limits';
-import { MODEL_POOL_CONFIG } from '../config/model-pool';
+import { MODEL_POOL_CONFIG, knownContext } from '../config/model-pool';
 import { throttleExternalClient } from './external-throttle';
 import {
     webSearch as webSearchAdapter,
@@ -159,6 +161,8 @@ export class LLMClient {
             onActivity?: () => void;
             /** 조용하면 끊는 감시 (streaming 한정) — 주면 켜고, 적지 않은 시한은 기본값을 쓴다. 끊으면 ProviderError(UPSTREAM_TIMEOUT). */
             stall?: Partial<StreamStallLimits>;
+            /** 이 호출의 시간 상한(ms) — 적지 않으면 공통 상한(llm/call-limits) */
+            maxCallMs?: number;
             /** SSE 청크를 받을 때마다 호출 (streaming 한정) — 호출자의 무응답(청크 간격) 감시용. */
             onChunk?: () => void;
             /** 첫 도구 호출 조각이 왔을 때 1회 호출 (streaming 한정). */
@@ -236,8 +240,12 @@ export class LLMClient {
             : options;
         // 로컬 모델 샘플링 프리셋 — 호출자가 샘플링을 지정하지 않았을 때만 thinking ON/OFF 권장값을 채운다.
         // 외부 provider 클라이언트(quotaExempt)는 각자 기본값을 쓰므로 건너뛴다.
+        // 상한 없이 나가는 호출이 없게 여기서 채운다 — 한도 예약과 입력 맞추기는 위에서 부른 쪽의 값으로 끝났다.
         const effectiveOptions = applyLocalSamplingPreset(
-            fitOptions, advancedOptions?.think, { external: this.config.quotaExempt === true, modelId: poolDecision.model },
+            withOutputCap(fitOptions, {
+                external: this.config.quotaExempt === true, contextTokens: knownContext(poolDecision.model),
+                inputTokens: estimateMessageTokens(effectiveMessages) + (advancedOptions?.tools?.length ? estimateTokens(JSON.stringify(advancedOptions.tools)) : 0),
+            }), advancedOptions?.think, { external: this.config.quotaExempt === true, modelId: poolDecision.model },
         );
 
         const request: ChatRequest = {
@@ -277,15 +285,18 @@ export class LLMClient {
         const stall = advancedOptions?.stall && {
             ...defaultStallLimits({ external: this.config.quotaExempt === true, inputTokens: estimateMessageTokens(effectiveMessages) }), ...advancedOptions.stall,
         };
+        const limiter = createCallLimiter({ model: poolDecision.model, signal: advancedOptions?.signal, maxMs: advancedOptions?.maxCallMs });
         return withSpan(
             'llm-client',
             'llm.chat',
             async (span) => {
-                const result = await (onToken
-                    ? withStallWatch(stall, { model: poolDecision.model, signal: advancedOptions?.signal }, (signal, touch) => streamChat(
+                const received = await (onToken
+                    ? withStallWatch(stall, { model: poolDecision.model, signal: limiter.signal }, (signal, touch) => streamChat(
                         this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, signal,
-                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, () => { touch(); advancedOptions?.onChunk?.(); }, advancedOptions?.onToolCallStart))
-                    : nonStreamChat(this.openai, request, extraBody, advancedOptions?.signal)).catch((err: unknown) => {
+                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, (delta) => { touch(); limiter.note(deltaText(delta)); advancedOptions?.onChunk?.(); }, advancedOptions?.onToolCallStart))
+                    : nonStreamChat(this.openai, request, extraBody, limiter.signal)).catch((cause: unknown) => {
+                    // 아무것도 받지 못한 채 시간 상한에 닿았다 — 길이로 끝난 답이 아니라 응답이 없는 것이다
+                    const err = limiter.end() ? new ProviderError('UPSTREAM_TIMEOUT', '모델 호출이 시간 상한 안에 답하지 않음', cause) : cause;
                     // 답을 받기 전에 끊은 호출도 답 도중에 끊긴 호출과 같게 적는다. 상류가 번호로 거절했거나 상류에 닿지 못한 것은 끊은 것이 아니다.
                     if ((advancedOptions?.signal?.aborted || (err instanceof ProviderError && err.code === 'UPSTREAM_TIMEOUT')) && typeof (err as { status?: unknown } | null)?.status !== 'number' && !(err instanceof APIConnectionError)) {
                         recordLlmRequestMetric({
@@ -294,6 +305,8 @@ export class LLMClient {
                     }
                     throw err;
                 });
+                const end = limiter.end();
+                const result = end && isCutAnswer(received) ? endedByLimit(received, end, limiter.tokens()) : received;
                 recordLlmRequestMetric({
                     ...metricBase(),
                     ttftMs: onToken && firstChunkAt !== null ? firstChunkAt - startedAt : null,
@@ -301,7 +314,7 @@ export class LLMClient {
                     promptTokens: result.metrics?.prompt_tokens ?? null,
                     completionTokens: result.metrics?.completion_tokens ?? null,
                     // 다 오기 전에 끊긴 답은 모델이 끝낸 것과 구별한다
-                    finishReason: isCutAnswer(result) ? 'aborted' : result.metrics?.finish_reason ?? null,
+                    finishReason: isCutAnswer(result) ? 'aborted' : result.metrics?.ended_by ?? result.metrics?.finish_reason ?? null,
                 });
                 const totalTokens =
                     (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);
@@ -343,7 +356,7 @@ export class LLMClient {
                     'llm.has_format': !!advancedOptions?.format,
                 },
             },
-        );
+        ).finally(() => limiter.dispose());
         } catch (err) {
             recordLlmRequestMetric({
                 ...metricBase(),

@@ -18,6 +18,7 @@
  *
  * @module providers/chatgpt-oauth/provider
  */
+import { createCallLimiter } from '../../llm/call-limits';
 import OpenAI from 'openai';
 import {
     IProvider,
@@ -287,11 +288,12 @@ export class ChatGPTOAuthProvider implements IProvider {
 
         let aborted = false;
         opts.abortSignal?.addEventListener('abort', () => { aborted = true; });
+        const limiter = createCallLimiter({ model: opts.modelId, signal: opts.abortSignal });
         // 무응답 감시 — openai-compat-provider streamChat 과 같다(providers/stream-stall-watchdog).
         const watchdog = createStallWatchdog({
             firstChunkMs: LLM_TIMEOUTS.EXTERNAL_FIRST_CHUNK_TIMEOUT_MS,
             idleMs: LLM_TIMEOUTS.EXTERNAL_STREAM_IDLE_TIMEOUT_MS,
-            ...(opts.abortSignal ? { callerSignal: opts.abortSignal } : {}),
+            callerSignal: limiter.signal,
         });
 
         const collector = new ResponsesStreamCollector(codec);
@@ -319,7 +321,8 @@ export class ChatGPTOAuthProvider implements IProvider {
 
             for await (const event of stream as unknown as AsyncIterable<ResponsesStreamEvent>) {
                 watchdog.touch();
-                if (aborted) break;
+                limiter.note(typeof (event as { delta?: unknown }).delta === 'string' ? (event as { delta: string }).delta : '');
+                if (aborted || limiter.end()) break;
                 collector.handleEvent(event, callbacks);
             }
             // SDK 스트림은 본문 도중 abort 를 받으면 오류 없이 끝난다 — 시한 만료면 아래 catch 에서 UPSTREAM_TIMEOUT 으로 바꾼다.
@@ -330,7 +333,8 @@ export class ChatGPTOAuthProvider implements IProvider {
                 throw new ProviderError('UPSTREAM_ERROR', `ChatGPT(Codex) 스트림 실패: ${failure}`, failure);
             }
 
-            return collector.finalize(callbacks, aborted);
+            const limitedBy = aborted ? undefined : limiter.end();
+            return collector.finalize(callbacks, aborted, limitedBy && { by: limitedBy, tokens: limiter.tokens() });
         } catch (err) {
             if (aborted) {
                 throw new ProviderError('UPSTREAM_ERROR', 'ChatGPT(Codex) 호출 중단', err);
@@ -343,6 +347,7 @@ export class ChatGPTOAuthProvider implements IProvider {
             throw withReceivedText(mapChatGPTError(err), collector.receivedText());
         } finally {
             watchdog.dispose();
+            limiter.dispose();
         }
     }
 }
