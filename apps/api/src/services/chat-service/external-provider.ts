@@ -287,6 +287,7 @@ export async function runExternalStream(
                 const replayTool = turn === 0 && forcedName && turnTools.length > 0 ? { type: 'function', function: { name: forcedName } } : undefined;
                 captureReplay(req.sessionId, { requestId: provenance.requestId, provider: resolved, messages: fittedMessages, tools: turnTools, tool_choice: replayTool, thinking: thinkingNow() }); // 재현 번들(F24.7)
                 const thinking = thinkingNow();
+                if (thinking !== false) req.onReasoning?.();
                 const cap = createThinkingCap({ thinkingRequested: thinking !== false, model: resolved.fullId, callerSignal: req.abortSignal });
                 const received = await resolved.provider.streamChat(
                     {
@@ -314,6 +315,7 @@ export async function runExternalStream(
                             cap.onThinking(thinking);
                         },
                         onToolCallStart: cap.onOutput,
+                        onReasoning: req.onReasoning,
                         onUsage: (usage) => {
                             deps.onUsage?.(usage);
                             inputTokensTotal += usage.prompt_tokens ?? 0;
@@ -488,6 +490,7 @@ export async function runExternalStream(
             });
             const fittedFinal = fitExternal(messages);
             captureReplay(req.sessionId, { requestId: provenance.requestId, provider: resolved, messages: fittedFinal, thinking: thinkingNow() });
+            if (thinkingNow() !== false) req.onReasoning?.();
             result = await resolved.provider.streamChat(
                 {
                     messages: fittedFinal,
@@ -498,6 +501,7 @@ export async function runExternalStream(
                 {
                     onToken: (token) => onToken(token, undefined),
                     onThinking: (thinking) => onToken('', thinking),
+                    onReasoning: req.onReasoning,
                     onUsage: (usage) => {
                         deps.onUsage?.(usage);
                         inputTokensTotal += usage.prompt_tokens ?? 0;

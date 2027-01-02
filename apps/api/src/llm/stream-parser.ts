@@ -24,6 +24,7 @@ import { ArtifactStreamParser, type ArtifactStreamCallbacks } from './artifact-p
 import { extractCoTFromContent } from './cot-extractor';
 import { PseudoToolCallGate, stripPseudoToolCalls, recoverAgentHermes } from './pseudo-tool-call-parser';
 import { parseToolCallArguments } from './tool-call-args';
+import { watchReasoning } from './reasoning-trace';
 import { createLogger } from '../utils/logger';
 import { coerceChatCompletion } from './nonstream-body';
 import { STREAM_TTFC_WARN_MS } from '../config/core-runtime-limits';
@@ -110,6 +111,8 @@ export async function streamChat(
     onChunk?: (delta?: StreamDelta) => void,
     /** 첫 도구 호출 조각이 왔을 때 1회 호출 — 추론만 이어지는 호출의 상한(chat-service/thinking-cap)이 세기를 멈춘다. */
     onToolCallStart?: () => void,
+    /** 추론의 흔적(추론 필드, 본문 속 추론 태그)을 처음 봤을 때 1회 호출 — 태그를 나누기 전의 글로 본다. */
+    onReasoning?: () => void,
 ): Promise<ChatMessage & { metrics?: UsageMetrics; aborted?: true }> {
     // `server::tool` 은 OpenAI 함수 이름 규약 밖 — 이 요청의 wire 에서만 인코딩하고 받은 호출 이름은 되돌린다(로컬·게이트웨이·외부 직결 공통).
     const codec = new ToolNameCodec();
@@ -200,7 +203,7 @@ export async function streamChat(
     const emitContent = (text: string) => pushVisible(pseudoGate.feed(text));
 
     let activityFired = false;
-    for await (const raw of stream as unknown as AsyncIterable<OpenAIChatChunk>) {
+    for await (const raw of watchReasoning(stream as unknown as AsyncIterable<OpenAIChatChunk>, () => onReasoning?.())) {
         if (!activityFired) {
             activityFired = true;
             // TTFC(first-chunk) 관측 — fast-fail 진단용. 임계 초과 시에만 warn.

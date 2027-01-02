@@ -167,6 +167,8 @@ export class LLMClient {
             onChunk?: () => void;
             /** 첫 도구 호출 조각이 왔을 때 1회 호출 (streaming 한정). */
             onToolCallStart?: () => void;
+            /** 추론의 흔적(추론 필드, 본문 속 추론 태그)을 처음 봤을 때 1회 호출 (streaming 한정). */
+            onReasoning?: () => void;
             /** 요청 클래스(F06.2·F04.6) — 셰도우 계측·우선순위 부여 분류. 미지정은 unspecified */
             requestClass?: LlmRequestClass;
             /**
@@ -293,7 +295,7 @@ export class LLMClient {
                 const received = await (onToken
                     ? withStallWatch(stall, { model: poolDecision.model, signal: limiter.signal }, (signal, touch) => streamChat(
                         this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, signal,
-                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, (delta) => { touch(); limiter.note(deltaText(delta)); advancedOptions?.onChunk?.(); }, advancedOptions?.onToolCallStart))
+                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, (delta) => { touch(); limiter.note(deltaText(delta)); advancedOptions?.onChunk?.(); }, advancedOptions?.onToolCallStart, advancedOptions?.onReasoning))
                     : nonStreamChat(this.openai, request, extraBody, limiter.signal)).catch((cause: unknown) => {
                     // 아무것도 받지 못한 채 시간 상한에 닿았다 — 길이로 끝난 답이 아니라 응답이 없는 것이다
                     const err = limiter.end() ? new ProviderError('UPSTREAM_TIMEOUT', '모델 호출이 시간 상한 안에 답하지 않음', cause) : cause;
