@@ -35,10 +35,10 @@ function install(version: string, commands = ['agentic-flow', 'agentdb']): strin
     return path.join(bin, 'agentic-flow');
 }
 
-/** 가짜 npx 로 스크립트를 실제로 돌린다 — `-c` 는 `finds` 를 내고(없으면 실패), 서버 실행은 prefix 와 받은 인자를 하나씩 적는다 */
+/** 가짜 npx 로 스크립트를 실제로 돌린다 — `-c` 는 `looked` 를 남기고 `finds` 를 내며(없으면 실패), 서버 실행은 prefix 와 받은 인자를 하나씩 적는다 */
 function start(finds: string | undefined, args = [...HEAD, 'mcp', 'start'], env: Record<string, string> = {}): { prefix: string; args: string[]; linked: Record<string, string> } {
     fs.writeFileSync(path.join(dir, 'fake/npx'),
-        `#!/bin/sh\nfor a in "$@"; do [ "$a" = -c ] && { ${finds === undefined ? 'exit 1' : `printf '%s\\n' '${finds}'; exit 0`}; }; done\n`
+        `#!/bin/sh\nfor a in "$@"; do [ "$a" = -c ] && { : > '${path.join(dir, 'looked')}'; ${finds === undefined ? 'exit 1' : `printf '%s\\n' '${finds}'; exit 0`}; }; done\n`
         + 'printf \'%s\\0\' "${npm_config_prefix:-}" "$@"\n', { mode: 0o755 });
     const [cmd, ...rest] = wrapWithSelfNpxLink('npx', args)!;
     const out = execFileSync(cmd, rest, { cwd: home, encoding: 'utf8', env: { HOME: home, PATH: `${path.join(dir, 'fake')}:/usr/bin:/bin`, ...env } }).split('\0').slice(0, -1);
@@ -72,6 +72,17 @@ describe('자기 패키지를 npx 로 다시 부르는 서버', () => {
         }
     });
 
+    it('임시 폴더를 만들거나 잇다가 실패하면 prefix 없이 종전대로 띄운다', () => {
+        const ok = install('3.4.0');
+        for (const tool of ['mktemp', 'mkdir', 'ln']) {
+            const fake = path.join(dir, 'fake', tool);
+            fs.writeFileSync(fake, `#!/bin/sh\nfor last; do :; done\nprintf %s "$last" > '${path.join(dir, 'last')}'\nexit 1\n`, { mode: 0o755 });
+            expect(start(ok)).toEqual({ prefix: '', args: [...HEAD, 'mcp', 'start'], linked: {} });
+            if (tool !== 'mktemp') made.push(path.dirname(fs.readFileSync(path.join(dir, 'last'), 'utf8')));
+            fs.rmSync(fake);
+        }
+    });
+
     it('다시 띄우면 새 판의 명령만 보이고, 먼저 뜬 쪽의 폴더는 그대로다 — 찾지 못하면 옛 판도 쓰지 않는다', () => {
         const first = start(install('3.4.0'));
         const second = start(install('3.4.1', ['agentic-flow']));
@@ -92,19 +103,22 @@ describe('자기 패키지를 npx 로 다시 부르는 서버', () => {
         expect(fs.readFileSync(path.join(mine, 'agentic-flow'), 'utf8')).toBe('mine');
     });
 
-    it('서버 설정이 정한 prefix 는 바꾸지 않는다', () => {
+    it('서버 설정이 정한 prefix 는 바꾸지 않고, 설치본도 찾지 않는다', () => {
         const own = path.join(home, 'own');
         fs.mkdirSync(path.join(own, 'bin'), { recursive: true });
         fs.writeFileSync(path.join(own, 'bin/tool'), 'mine');
         expect(start(install('3.4.0'), undefined, { npm_config_prefix: own })).toMatchObject({ prefix: own, linked: { tool: 'mine' } });
         expect(start(install('3.4.0'), undefined, { NPM_CONFIG_PREFIX: own })).toMatchObject({ prefix: '', linked: {} });
         expect(commandsIn(own)).toEqual({ tool: 'mine' });
+        expect(fs.existsSync(path.join(dir, 'looked'))).toBe(false);
     });
 
-    it('찾을 때 고정한 판과 npx 옵션을 그대로 쓴다', () => {
-        const script = dockerArgs('npx', ['--registry', 'https://r.example', 'agentic-flow@3.4.0', 'mcp', 'start']).at(-1)!;
-        expect(script).toContain("'npx' '-y' '--registry' 'https://r.example' '--package=agentic-flow@3.4.0' '-c' 'command -v agentic-flow'");
-        expect(script).toMatch(/; exec 'npx' '--registry' 'https:\/\/r\.example' 'agentic-flow@3\.4\.0' 'mcp' 'start'$/);
+    it('찾을 때 고정한 판을 쓰고, 설치 확인을 묻지 않게 한다', () => {
+        for (const yes of [[], ['-y'], ['--yes']]) {
+            const script = dockerArgs('npx', [...yes, 'agentic-flow@3.4.0', 'mcp', 'start']).at(-1)!;
+            expect(script).toContain("$('npx' '-y' '--package=agentic-flow@3.4.0' '-c' 'command -v agentic-flow' </dev/null)");
+            expect(script.endsWith(`; exec ${['npx', ...yes, 'agentic-flow@3.4.0', 'mcp', 'start'].map((x) => `'${x}'`).join(' ')}`)).toBe(true);
+        }
     });
 
     it('--package 로 준 스펙도 알아본다', () => {
@@ -147,6 +161,14 @@ describe('자기 패키지를 npx 로 다시 부르는 서버', () => {
             ['npx', ['--p=other-mcp', 'agentic-flow']],
             ['npx', ['-p=other-mcp', '--package=agentic-flow@3.4.0', 'agentic-flow']],
             ['npx', ['-p', 'agentic-flow@3.4.0', '-p=other-mcp', 'agentic-flow']],
+            // 그 밖의 npx 옵션은 다음 인자를 값으로 가져갈 수 있다 — 어느 것이 패키지인지 확정하지 못하면 대상으로 보지 않는다
+            ['npx', ['--tag', 'agentic-flow', 'other-mcp']],
+            ['npx', ['-y', '--tag', 'agentic-flow', 'other-mcp']],
+            ['npx', ['-y', '--loglevel', 'agentic-flow', 'other-mcp']],
+            ['npx', ['--package=agentic-flow@3.4.0', '--tag', 'agentic-flow', 'other-mcp']],
+            ['npx', ['-y', '--registry', 'https://r.example', 'agentic-flow@3.4.0']],
+            ['npx', ['-y', '--yes=false', 'agentic-flow@3.4.0']],
+            ['npx', ['-y', '-p', 'agentic-flow']],
         ] as Array<[string, string[]]>) {
             expect(wrapWithSelfNpxLink(command, args)).toBeUndefined();
             const docker = dockerArgs(command, args);
