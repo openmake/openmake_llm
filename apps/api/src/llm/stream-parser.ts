@@ -27,6 +27,7 @@ import { parseToolCallArguments } from './tool-call-args';
 import { createLogger } from '../utils/logger';
 import { coerceChatCompletion } from './nonstream-body';
 import { STREAM_TTFC_WARN_MS } from '../config/core-runtime-limits';
+import type { StreamDelta } from './stream-tally';
 import { FALLBACK_REASONING_ONLY_NOTICE, shouldPromoteReasoningOnly } from './reasoning-only-recovery';
 import { readCachedPromptTokens } from './cached-prompt-tokens';
 import { readUsageCostMicros } from './usage-cost';
@@ -106,7 +107,7 @@ export async function streamChat(
      */
     onActivity?: () => void,
     /** SSE 청크를 받을 때마다 호출 — 호출자의 무응답(청크 간격) 감시용. 본문 없이 도구 호출 인자만 오는 동안에도 발화한다. */
-    onChunk?: () => void,
+    onChunk?: (delta?: StreamDelta, held?: boolean) => void,
     /** 첫 도구 호출 조각이 왔을 때 1회 호출 — 추론만 이어지는 호출의 상한(chat-service/thinking-cap)이 세기를 멈춘다. */
     onToolCallStart?: () => void,
 ): Promise<ChatMessage & { metrics?: UsageMetrics; aborted?: true }> {
@@ -207,8 +208,8 @@ export async function streamChat(
             }
             onActivity?.();
         }
-        onChunk?.();
         const choice = raw.choices?.[0];
+        onChunk?.(choice?.delta, pseudoGate.isCapturing);
         // vLLM 0.21+ 는 reasoning 모델 출력을 `delta.reasoning_content` 로 보냄 (Qwen3).
         // 일부 빌드는 `delta.reasoning` 도 사용 — 두 필드 모두 수신하여 호환.
         // content 블록보다 먼저 처리하여, 같은 청크에 reasoning+content 가 공존해도
