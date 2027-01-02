@@ -312,6 +312,8 @@
     "scripts/setup/mac/10-prereqs.sh": "pipeline",
     "scripts/setup/mac/50-env.sh": "pipeline",
     "scripts/airgap/build-artifacts.test.sh": "pipeline",
+    "scripts/backups/backup-lib.sh": "pipeline",
+    "scripts/backups/backup-retention.test.sh": "pipeline",
     "scripts/backups/db-backup.sh": "pipeline",
     "scripts/backups/db-restore.sh": "pipeline",
     "scripts/backups/prune-update-backups.sh": "pipeline",
