@@ -42,7 +42,7 @@ export class WsConnectionGuard {
         return remoteAddr;
     }
 
-    isTrustedProxy(ip: string, trusted: string[]): boolean {
+    private isTrustedProxy(ip: string, trusted: string[]): boolean {
         if (trusted.includes('loopback') && (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1')) {
             return true;
         }

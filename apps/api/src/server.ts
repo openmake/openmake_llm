@@ -34,7 +34,6 @@ import { ClusterManager, getClusterManager } from './cluster/manager';
 import { getConversationDB } from './data/conversation-db';
 import { setActiveConnectionsGetter as setMetricsConnections } from './routes/metrics.routes';
 import { WebSocketHandler } from './sockets/handler';
-import { attachRemoteRelay, type RemoteRelay } from './remote-relay/socket';
 import { getAnalyticsSystem } from './monitoring/analytics';
 import { setupSecurity, setupStaticFiles, setupParsersAndLimiting, setupErrorHandling } from './middlewares/setup';
 import { setupApiRoutes } from './routes/setup';
@@ -79,7 +78,6 @@ export class DashboardServer {
     private server: HttpServer;
     /** WebSocket 서버 인스턴스 */
     private wss: WebSocketServer;
-    private remoteRelay: RemoteRelay | null;
     /** LLM 클러스터 매니저 */
     private cluster: ClusterManager;
     /** 서버 포트 번호 */
@@ -109,7 +107,6 @@ export class DashboardServer {
             // env WS_MAX_PAYLOAD_BYTES 로 바이트 지정.
             maxPayload: WS_LIMITS.MAX_PAYLOAD_BYTES
         });
-        this.remoteRelay = attachRemoteRelay(this.wss);
 
         this.setupRoutes();
         this.wsHandler = new WebSocketHandler(this.wss, this.cluster);
@@ -355,7 +352,6 @@ export class DashboardServer {
      */
     async stop(): Promise<void> {
         this.wsHandler.stopHeartbeat();
-        this.remoteRelay?.stop();
         await closeServerConnections(this.server, this.wss);
         this.cluster.stop();
     }
