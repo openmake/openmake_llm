@@ -454,7 +454,7 @@ export class ChatRequestHandler {
             params.onChatApprovalPending,
             params.onChatApprovalDecided,
         ).catch(async (e: unknown) => {
-            await turn.saveIfInterrupted({ ...interruptedBase, model: servedModel, thinking: summarySession.getThinking(), agentId: resolvedAgentId });
+            await turn.saveIfInterrupted({ ...interruptedBase, model: servedModel, thinking: summarySession.getThinking(), agentId: resolvedAgentId, error: e });
             throw e;
         });
 
