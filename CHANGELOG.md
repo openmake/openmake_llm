@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.243.4](https://github.com/openmake/openmake_llm/compare/v1.243.3...v1.243.4) (2027-01-02)
+
+
+### 🐛 버그 수정
+
+* **mcp:** 설치 컨테이너가 없어졌는지 조회할 수 없으면 시작을 미룬다 ([0118e66](https://github.com/openmake/openmake_llm/commit/0118e660aa5f8490ecf502a15f2c790fd6e241f7))
+* **mcp:** 설치 컨테이너가 없어졌는지 조회할 수 없으면 시작을 미룬다 ([7fd396d](https://github.com/openmake/openmake_llm/commit/7fd396d41bfb0f575047a9e00f828a204626bc6c))
+
 ## [1.243.3](https://github.com/openmake/openmake_llm/compare/v1.243.2...v1.243.3) (2027-01-02)
 
 
