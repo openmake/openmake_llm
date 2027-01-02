@@ -45,7 +45,7 @@ import { mcpToolExecuteSchema, mcpServerEnvUpdateSchema,
 import { McpCatalogRepository } from '../data/mcp-catalog-repository';
 import { isControlEnvKey } from '../data/mcp-catalog-input';
 import { McpOAuthRepository } from '../data/mcp-oauth-repository';
-import { canSeeFailureText, canViewServer, canDeleteServer, canStartStopServer, canUpdateServerEnv } from './mcp-visibility';
+import { canViewServer, canDeleteServer, canStartStopServer, canUpdateServerEnv } from './mcp-visibility';
 import { connectGlobalServer } from './mcp-global-connect';
 import { failureTextFor } from '../connect-error-view';
 import { answerConnect, connectionBody, startingOf } from './mcp-connect-progress';
@@ -178,7 +178,7 @@ export const mcpRouter = Router();
               connecting: starting ? { phase: starting.phase, startedAt: starting.startedAt } : null,
               toolCount: effective?.toolCount || 0,
               lastPing: effective?.lastPing || null,
-              connectionError: failureTextFor(canSeeFailureText(role), failure), // 원문은 관리자에게만
+              connectionError: failureTextFor(actor, server, failure),
               /** 원인 코드 — 프론트가 i18n 문구로 바꿔 보여준다 (`auth_required` 등) */
               connectionErrorCode: failure?.code ?? null,
               /** 연결은 됐지만 도구 호출이 로그인에서 막혔다 — 사유 코드(connectionErrorCode 와 같은 값) */
@@ -451,12 +451,12 @@ export const mcpRouter = Router();
               return;
           }
           const ownerId = String(target.user_id ?? userId);
-          await answerConnect(res, target, supervisor.spawnUserServer(ownerId, id).then((client) => client.getStatus()), canSeeFailureText(req.user?.role));
+          await answerConnect(res, target, supervisor.spawnUserServer(ownerId, id).then((client) => client.getStatus()), actor);
           return;
       }
 
       // 전역 서버 — /start 와 공유하는 registry 연결(복호화 포함). mcp-global-connect.ts 참고.
-      await answerConnect(res, target, connectGlobalServer(id), canSeeFailureText(req.user?.role));
+      await answerConnect(res, target, connectGlobalServer(id), actor);
   }));
 
   // 서버 수동 연결 해제 (POST) — 소유자 + admin
@@ -526,6 +526,6 @@ export const mcpRouter = Router();
       const extFields = await serverExtensionLookup(new McpNegotiationRepository(getUnifiedDatabase().getPool()), [id]); // MCP-5
       res.json(success({
           ...extFields(id),
-          ...connectionBody(server, effective, canSeeFailureText(actor.role)),
+          ...connectionBody(server, effective, actor),
       }));
   }));

@@ -158,7 +158,7 @@ function relativeTime(iso: string | null | undefined, t: Translator): string {
 /** [로그인] 을 함께 보이는 원인 — 콜백 주소 거절은 상대가 허용한 뒤 다시 눌러 볼 수 있어야 한다 */
 const SIGN_IN_CODES: ReadonlySet<string> = new Set(["auth_required", "redirect_uri_not_allowed"]);
 
-/** 연결 실패의 원인 코드만 왔으면 그 코드 — 관리자에게는 상대 서버의 글(detail)도 와서 그것을 보인다 */
+/** 연결 실패의 원인 코드만 왔으면 그 코드 — 소유자와 관리자에게는 상대 서버의 글(detail)도 와서 그것을 보인다 */
 function connectCodeOnly(e: unknown): string | null {
   const details = e instanceof ApiError ? (e.body as { error?: { details?: { connectCode?: unknown; detail?: unknown } } } | null | undefined)?.error?.details : undefined;
   return typeof details?.connectCode === "string" && !details.detail ? details.connectCode : null;

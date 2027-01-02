@@ -8,10 +8,12 @@ import { MCP_CONNECT_REQUEST_WAIT_MS } from '../../../config/timeouts';
 import { notFound, success } from '../../../utils/api-response';
 import { createLogger } from '../../../utils/logger';
 import { connectFailureFor, connectionStatusFor } from '../connect-error-view';
+import type { UserMcpServerRow } from '../data/mcp-catalog-repository';
 import { getUnifiedMCPClient } from '../index';
 import { getLifecycleSupervisor } from '../lifecycle-supervisor';
 import type { MCPServerRegistry } from '../server-registry';
 import { settledWithin, type ServerStarting } from '../server-starting';
+import type { Actor } from './mcp-visibility';
 
 const logger = createLogger('McpConnectProgress');
 
@@ -21,7 +23,8 @@ type MCPConnectionStatus = NonNullable<ReturnType<MCPServerRegistry['getServerSt
 interface ServerRef {
     id: string;
     name: string;
-    user_id?: string | null;
+    user_id: string | null;
+    visibility: UserMcpServerRow['visibility'];
     transport_type: string;
 }
 
@@ -33,9 +36,9 @@ export function startingOf(server: ServerRef, current: MCPConnectionStatus | und
 }
 
 /** 상태 조회와 202 응답의 본문 */
-export function connectionBody(server: ServerRef, current: MCPConnectionStatus | undefined, isAdmin: boolean): { status: MCPConnectionStatus; connecting: ServerStarting | null } {
+export function connectionBody(server: ServerRef, current: MCPConnectionStatus | undefined, viewer: Actor): { status: MCPConnectionStatus; connecting: ServerStarting | null } {
     const starting = startingOf(server, current);
-    const base = current ? connectionStatusFor(isAdmin, current, server.transport_type !== 'stdio') : { serverId: server.id, serverName: server.name, status: 'disconnected' as const, toolCount: 0 };
+    const base = current ? connectionStatusFor(viewer, server, current) : { serverId: server.id, serverName: server.name, status: 'disconnected' as const, toolCount: 0 };
     return {
         status: starting ? { ...base, status: 'connecting' } : base,
         connecting: starting ? { phase: starting.phase, startedAt: starting.startedAt } : null,
@@ -43,14 +46,14 @@ export function connectionBody(server: ServerRef, current: MCPConnectionStatus |
 }
 
 /** 시작을 정한 시간까지만 기다려 답한다. 넘으면 202 — 시작은 이어지고, 결과는 목록·상태 조회가 말한다. 실패는 보는 사람에 맞춰 throw. */
-export async function answerConnect(res: Response, server: ServerRef, start: Promise<MCPConnectionStatus | null | undefined>, isAdmin: boolean): Promise<void> {
+export async function answerConnect(res: Response, server: ServerRef, start: Promise<MCPConnectionStatus | null | undefined>, viewer: Actor): Promise<void> {
     const settled = await settledWithin(start, MCP_CONNECT_REQUEST_WAIT_MS, (e) => {
         logger.warn(`응답한 뒤 연결하지 못했다 s=${server.id}: ${e instanceof Error ? e.message : String(e)}`);
-    }).catch((e: unknown) => { throw connectFailureFor(isAdmin, e); });
+    }).catch((e: unknown) => { throw connectFailureFor(viewer, server, e); });
     if (!settled) {
         res.status(202).json(success({
             status: { serverId: server.id, serverName: server.name, status: 'connecting', toolCount: 0 },
-            connecting: connectionBody(server, undefined, isAdmin).connecting,
+            connecting: connectionBody(server, undefined, viewer).connecting,
         }));
         return;
     }
@@ -58,5 +61,5 @@ export async function answerConnect(res: Response, server: ServerRef, start: Pro
         res.status(404).json(notFound('서버'));
         return;
     }
-    res.json(success({ status: settled.value && connectionStatusFor(isAdmin, settled.value, server.transport_type !== 'stdio') }));
+    res.json(success({ status: settled.value && connectionStatusFor(viewer, server, settled.value) }));
 }

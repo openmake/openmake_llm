@@ -11,11 +11,11 @@ import { requireAuth } from '../../../auth';
 import { AppError, asyncHandler } from '../../../utils/error-handler';
 import { success, forbidden, notFound } from '../../../utils/api-response';
 import { McpCatalogRepository } from '../data/mcp-catalog-repository';
-import { canSeeFailureText, canStartStopServer } from './mcp-visibility';
+import { canStartStopServer } from './mcp-visibility';
 import { getUnifiedDatabase } from '../../../data/models/unified-database';
 import { getLifecycleSupervisor } from '../lifecycle-supervisor';
 import { getUnifiedMCPClient } from '../index';
-import { CONNECT_FAILED_TEXT, connectFailureFor, instanceNoteFor } from '../connect-error-view';
+import { connectFailureFor, instanceNoteFor, startFailureTextFor } from '../connect-error-view';
 import { connectGlobalServer } from './mcp-global-connect';
 import { McpServerDisabledError } from '../server-disabled.error';
 import { createLogger } from '../../../utils/logger';
@@ -56,7 +56,7 @@ mcpCatalogRouter.get('/servers/:id/instances', requireAuth, asyncHandler(async (
     const ownerId = server.user_id ?? actor.id;
     const instances = await repo.listInstances(ownerId);
     res.json(success({ instances: instances.filter(i => i.mcp_server_id === server.id)
-        .map(i => ({ ...i, last_error: instanceNoteFor(canSeeFailureText(role), i.status, i.last_error) })) }));
+        .map(i => ({ ...i, last_error: instanceNoteFor(actor, server, i.status, i.last_error) })) }));
 }));
 
 // GET /api/mcp/servers/:id/metrics — Phase 5: aggregate instance metrics
@@ -76,7 +76,7 @@ mcpCatalogRouter.get('/servers/:id/metrics', requireAuth, asyncHandler(async (re
     }
     const ownerId = server.user_id ?? actor.id;
     const metrics = await repo.getServerInstanceMetrics(req.params.id, ownerId);
-    res.json(success({ metrics: { ...metrics, lastErrorMessage: instanceNoteFor(canSeeFailureText(role), 'crashed', metrics.lastErrorMessage) } }));
+    res.json(success({ metrics: { ...metrics, lastErrorMessage: instanceNoteFor(actor, server, 'crashed', metrics.lastErrorMessage) } }));
 }));
 
 // POST /api/mcp/servers/:id/instances/health-check — Phase 5.2: pid 기반 alive 검증
@@ -133,10 +133,10 @@ mcpCatalogRouter.post('/servers/:id/start', requireAuth, asyncHandler(async (req
             logger.info(`start 성공(global) s=${server.id} actor=${actor.id}`);
             res.status(202).json(success({ status: status?.status ?? 'running' }));
         } catch (e) {
-            if (e instanceof AppError) throw connectFailureFor(canSeeFailureText(role), e);
+            if (e instanceof AppError) throw connectFailureFor(actor, server, e);
             const msg = e instanceof Error ? e.message : String(e);
             logger.error(`start 실패(global) s=${server.id}: ${msg}`);
-            res.status(500).json({ ok: false, error: canSeeFailureText(role) ? msg : CONNECT_FAILED_TEXT });
+            res.status(500).json({ ok: false, error: startFailureTextFor(actor, server, msg) });
         }
         return;
     }
@@ -152,11 +152,11 @@ mcpCatalogRouter.post('/servers/:id/start', requireAuth, asyncHandler(async (req
         logger.info(`start 성공 s=${server.id} owner=${ownerId} actor=${actor.id}`);
         res.status(202).json(success({ status: 'running' }));
     } catch (e) {
-        if (e instanceof AppError) throw connectFailureFor(canSeeFailureText(role), e);
+        if (e instanceof AppError) throw connectFailureFor(actor, server, e);
         const msg = e instanceof Error ? e.message : String(e);
         logger.error(`start 실패 s=${server.id}: ${msg}`);
         await repo.recordInstanceTransition(server.id, actor.id, 'crashed', undefined, msg).catch(() => { /* noop */ });
-        res.status(500).json({ ok: false, error: canSeeFailureText(role) ? msg : CONNECT_FAILED_TEXT });
+        res.status(500).json({ ok: false, error: startFailureTextFor(actor, server, msg) });
     }
 }));
 
