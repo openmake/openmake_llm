@@ -3,13 +3,14 @@
  *
  * 빠뜨리면 관리자가 호스트 실행(opt-out)으로 둔 전역 서버가 수동 연결 때 docker 기본('full')으로 뜬다.
  */
-const mockConnectServer = jest.fn(async (_id: string, _config: unknown) => undefined);
+const mockNow = jest.fn(() => 7);
+const mockConnectServer = jest.fn(async (_id: string, _config: unknown, _since?: number) => undefined);
 const mockGetServerStatus = jest.fn((_id: string) => ({ status: 'connected' }));
 const mockServerRow: Record<string, unknown> = {};
 
 jest.mock('../index', () => ({
     getUnifiedMCPClient: () => ({
-        getServerRegistry: () => ({ connectServer: mockConnectServer, getServerStatus: mockGetServerStatus }),
+        getServerRegistry: () => ({ now: () => mockNow(), connectServer: mockConnectServer, getServerStatus: mockGetServerStatus }),
     }),
 }));
 jest.mock('../../../data/models/unified-database', () => ({
@@ -64,5 +65,14 @@ describe('connectGlobalServer — sandbox_network 전달', () => {
         Object.assign(mockServerRow, BASE_ROW, { sandbox_network: null });
         await connectGlobalServer('mcp_global_1');
         expect((mockConnectServer.mock.calls[0]![1] as { sandbox_network?: string }).sandbox_network).toBeUndefined();
+    });
+});
+
+describe('connectGlobalServer — 읽는 동안의 해제', () => {
+    it('설정을 읽기 전의 해제 번호를 넘긴다', async () => {
+        mockNow.mockReturnValueOnce(3).mockReturnValue(9);
+        Object.assign(mockServerRow, BASE_ROW);
+        await connectGlobalServer('mcp_global_1');
+        expect(mockConnectServer.mock.calls[0][2]).toBe(3);
     });
 });

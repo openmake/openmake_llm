@@ -163,6 +163,17 @@ test('연결이 거절되면 까닭을 알린다', async () => {
   } finally { c.release(); await v.cleanup(); }
 });
 
+test('원인 코드만 온 거절은 화면 언어의 글로 알린다', async () => {
+  const c = connectors({}, { [`POST ${LIST}/s1/connect`]: () => Response.json(
+    { success: false, error: { code: 'MCP_CONNECT_FAILED', message: 'MCP 서버에 연결하지 못했습니다', details: { connectCode: 'process_exited' } } }, { status: 502 }) });
+  const v = await c.view;
+  try {
+    await v.click(button(v, m.connect)!);
+    await v.until(() => c.toasts.length > 0, '알림');
+    assert.deepEqual([c.toasts[0].message, c.toasts[0].detail], [m.connectFailed, progress.reason.process_exited]);
+  } finally { c.release(); await v.cleanup(); }
+});
+
 for (const [name, cut] of [
   ['요청이 끊기면', () => { throw new TypeError('Failed to fetch'); }],
   ['중간 프록시가 대신 답하면', () => new Response('<html>', { status: 504, headers: { 'content-type': 'text/html' } })],

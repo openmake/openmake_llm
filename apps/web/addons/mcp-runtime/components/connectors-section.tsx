@@ -158,6 +158,12 @@ function relativeTime(iso: string | null | undefined, t: Translator): string {
 /** [로그인] 을 함께 보이는 원인 — 콜백 주소 거절은 상대가 허용한 뒤 다시 눌러 볼 수 있어야 한다 */
 const SIGN_IN_CODES: ReadonlySet<string> = new Set(["auth_required", "redirect_uri_not_allowed"]);
 
+/** 연결 실패의 원인 코드만 왔으면 그 코드 — 관리자에게는 상대 서버의 글(detail)도 와서 그것을 보인다 */
+function connectCodeOnly(e: unknown): string | null {
+  const details = e instanceof ApiError ? (e.body as { error?: { details?: { connectCode?: unknown; detail?: unknown } } } | null | undefined)?.error?.details : undefined;
+  return typeof details?.connectCode === "string" && !details.detail ? details.connectCode : null;
+}
+
 /** 연결 요청에 이 서버가 답한 오류인가 — 아니면(끊김, 중간 프록시의 오류) 시작은 이어지고 있을 수 있다 */
 const isConnectAnswer = (e: unknown): boolean =>
   e instanceof ApiError && (e.body as { success?: unknown } | null | undefined)?.success === false;
@@ -564,10 +570,12 @@ export function ConnectorsSection({
 
   /** 응답을 받지 못한 요청은 실패로 단정하지 않는다 — 시작은 이어지므로 다시 읽은 목록이 실제 상태를 보인다 */
   const handleConnect = (id: string) =>
-    act(id, () => connect(id), (error, e) =>
+    act(id, () => connect(id), (error, e) => {
+      const code = connectCodeOnly(e);
       notify(isConnectAnswer(e)
-        ? { tone: "error", message: t("connectFailed"), detail: error }
-        : { tone: "info", message: t("connectInterrupted") }));
+        ? { tone: "error", message: t("connectFailed"), detail: code ? reasons(reasons.has(code) ? code : "unknown") : error }
+        : { tone: "info", message: t("connectInterrupted") });
+    });
 
   const handleDisconnect = (id: string) => act(id, () => ApiClient.post(`/api/mcp/servers/${id}/disconnect`, {}));
 

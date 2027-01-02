@@ -78,7 +78,9 @@ function actorOf(req: Request, res: Response): { userId: string; isAdmin: boolea
     return { userId, isAdmin: isAdminRole(req.user?.role) };
 }
 
-function planView(stored: StoredInstallPlan, connections: McpServerConnection[]) {
+/** 연결하지 못한 서버가 남긴 글은 관리자에게만 — 그 밖에는 사유 코드만 나간다 */
+function planView(stored: StoredInstallPlan, all: McpServerConnection[], isAdmin: boolean) {
+    const connections = isAdmin ? all : all.map(({ error: _error, ...c }) => c);
     return stored.plan ? planSummary(stored.id, stored.plan, stored.expiresAt) : stored.result ? appliedSummary(stored, stored.result, connections) : null;
 }
 
@@ -95,7 +97,7 @@ installRouter.get('/plans/:id', asyncHandler(async (req: Request, res: Response)
     if (!actor) return;
     const service = new InstallService();
     const stored = await service.getPlan(String(req.params.id), actor.userId);
-    res.json(success({ plan: planView(stored, await service.connections(stored)) }));
+    res.json(success({ plan: planView(stored, await service.connections(stored), actor.isAdmin) }));
 }));
 
 installRouter.get('/plans/:id/component', asyncHandler(async (req: Request, res: Response) => {
@@ -119,7 +121,7 @@ installRouter.post('/plans/:id/apply', validateWithSecurity(applySchema, exact),
         return;
     }
     const stored = await service.getPlan(planId, actor.userId);
-    res.json(success({ plan: planView(stored, await service.connections(stored)) }));
+    res.json(success({ plan: planView(stored, await service.connections(stored), actor.isAdmin) }));
 }));
 
 installRouter.post('/plans/:id/reconnect', asyncHandler(async (req: Request, res: Response) => {
@@ -127,7 +129,7 @@ installRouter.post('/plans/:id/reconnect', asyncHandler(async (req: Request, res
     if (!actor) return;
     const service = new InstallService();
     const stored = await service.getPlan(String(req.params.id), actor.userId);
-    res.json(success({ plan: planView(stored, await service.reconnect(stored)) }));
+    res.json(success({ plan: planView(stored, await service.reconnect(stored), actor.isAdmin) }));
 }));
 
 installRouter.delete('/plans/:id', asyncHandler(async (req: Request, res: Response) => {

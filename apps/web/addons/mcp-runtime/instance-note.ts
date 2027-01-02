@@ -17,6 +17,9 @@ export interface InstanceNoteView {
   messageKey: "runnerCacheRepaired" | null;
 }
 
+/** 관리자가 아니면 서버는 실패의 글 대신 `[원인 코드]` 만 준다(apps/api addons/mcp-runtime/connect-error-view.ts) — 그 코드, 아니면 null */
+export const failureCodeOf = (note: string): string | null => /^\[([a-z_]+)\]$/.exec(note)?.[1] ?? null;
+
 export function instanceNoteView(status: string, note: string): InstanceNoteView {
   const repaired = note === RUNNER_CACHE_REPAIRED_NOTE || note.startsWith(`${RUNNER_CACHE_REPAIRED_NOTE}:`);
   return { error: status === "crashed", messageKey: repaired ? "runnerCacheRepaired" : null };

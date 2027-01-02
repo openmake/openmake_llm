@@ -21,6 +21,8 @@ import type { MCPConnectionStatus, MCPTransportType } from '../../../tool-contra
 
 /** 연결 후 registry 상태를 돌려준다. 서버 row 가 없으면 null (호출자가 404). */
 export async function connectGlobalServer(id: string): Promise<MCPConnectionStatus | null | undefined> {
+    const registry = getUnifiedMCPClient().getServerRegistry();
+    const since = registry.now(); // 읽는 동안 지우거나 바꾼 서버를 옛 설정으로 띄우지 않는다
     const db = getUnifiedDatabase();
     const server = await new McpServerRepository(db.getPool()).getMcpServerById(id);
     if (!server) return null;
@@ -28,7 +30,6 @@ export async function connectGlobalServer(id: string): Promise<MCPConnectionStat
 
     const decryptedEnv = await new McpCatalogRepository(db.getPool()).decryptEnvForSpawn(id);
 
-    const registry = getUnifiedMCPClient().getServerRegistry();
     await registry.connectServer(id, {
         id: server.id,
         name: server.name,
@@ -42,6 +43,6 @@ export async function connectGlobalServer(id: string): Promise<MCPConnectionStat
         enabled: server.enabled,
         created_at: server.created_at,
         updated_at: server.updated_at,
-    }).catch((e: unknown) => { throw connectFailure(e, { remote: server.transport_type !== 'stdio' }); });
+    }, since).catch((e: unknown) => { throw connectFailure(e, { remote: server.transport_type !== 'stdio' }); });
     return registry.getServerStatus(id);
 }
