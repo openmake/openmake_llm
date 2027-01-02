@@ -33,8 +33,10 @@ function typeName(prop: unknown): string {
     const { type, items } = prop;
     if (type === 'array') return `${typeName(items)}[]`;
     if (typeof type === 'string') return type;
-    if (Array.isArray(type)) return type.filter((t) => typeof t === 'string').join('|') || 'any';
-    return 'any';
+    if (Array.isArray(type)) return type.map((t) => typeName({ type: t, items })).join('|') || 'any';
+    // 여러 모양을 받는 인자(Pydantic 의 Optional 등) — 모양마다의 타입을 잇는다
+    const shapes = [prop.anyOf, prop.oneOf].find(Array.isArray);
+    return shapes ? [...new Set(shapes.map(typeName))].join('|') || 'any' : 'any';
 }
 
 /** PURE: `이름(필수: 타입, 선택?: 타입)` — args 가 required 면 선택 인자는 `…` 하나로 줄인다 */
@@ -49,17 +51,29 @@ export function toolSignature(t: Pick<ListedTool, 'tool' | 'inputSchema'>, args:
     return `${name(t.tool)}(${parts.join(', ')})`;
 }
 
-/** PURE: 스키마가 요구하지만 호출 인자에 없는 이름 */
-export function missingRequiredArgs(schema: unknown, args: Record<string, unknown>): string[] {
-    return requiredOf(schema).filter((k) => args[k] === undefined);
+/** PURE: 스키마가 요구하지만 호출 인자에 없는 것을 알리는 글 — 없으면 null. 이름은 서버가 쓴 글이라 한 줄 데이터로 다듬고 길이를 막는다 */
+export function missingArgsHint(t: ListedTool, args: Record<string, unknown>, limits: Limits = MCP_TOOL_LISTING): string | null {
+    const missing = requiredOf(t.inputSchema).filter((k) => args[k] === undefined)
+        .map((k) => oneLine(k, limits.NAME_MAX_CHARS)).filter((k): k is string => k !== null);
+    if (missing.length === 0) return null;
+    const fits = (s: string): boolean => s.length <= MCP_TOOL_LISTING.HINT_MAX_CHARS;
+    const hints = (['all', 'required'] as const).map((a) => P.missingArgs(missing, toolSignature(t, a, limits.NAME_MAX_CHARS)));
+    return hints.find(fits) ?? hints[1].slice(0, MCP_TOOL_LISTING.HINT_MAX_CHARS);
 }
 
-/** PURE: 찾는 말의 낱말이 많이 맞는 순(이름에 맞으면 더 친다, 같으면 원래 순서). 하나도 안 맞는 도구는 뺀다 */
+const aboutOf = (t: ListedTool): string => (typeof t.description === 'string' ? t.description : '');
+const wordsOf = (s: string): string[] => s.toLowerCase().split(MCP_TOOL_LISTING.WORD_BREAK_RE).filter(Boolean);
+
+/**
+ * PURE: 찾는 말의 낱말이 많이 맞는 순(이름의 낱말과 같음 > 이름에 들어 있음 > 설명에 들어 있음, 같으면 원래 순서). 하나도 안 맞는 도구는 뺀다.
+ * 한글 낱말은 끝 글자를 뗀 것도 본다 — 조사가 붙은 `프로세스를` 로 `프로세스` 를 찾는다.
+ */
 export function matchTools(tools: readonly ListedTool[], query: string): ListedTool[] {
-    const words = query.toLowerCase().split(/[\s,_/.-]+/).filter(Boolean);
+    const words = [...new Set(wordsOf(query))];
     const score = (t: ListedTool): number => {
-        const [name, text] = [t.tool.toLowerCase(), (t.description ?? '').toLowerCase()];
-        return words.reduce((n, w) => n + (name.includes(w) ? 2 : text.includes(w) ? 1 : 0), 0);
+        const [name, text, nameWords] = [t.tool.toLowerCase(), aboutOf(t).toLowerCase(), wordsOf(t.tool)];
+        const one = (w: string): number => (nameWords.includes(w) ? 3 : name.includes(w) ? 2 : text.includes(w) ? 1 : 0);
+        return words.reduce((n, w) => n + (one(w) || (MCP_TOOL_LISTING.HANGUL_TAIL_RE.test(w) ? one(w.slice(0, -1)) : 0)), 0);
     };
     return tools.map((t) => ({ t, s: score(t) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).map((x) => x.t);
 }
@@ -71,7 +85,7 @@ function fitLines(head: string, lines: readonly string[], server: string, max: n
     const tail = (shown: number): string => P.omitted(lines.length - shown, server);
     let [used, shown] = [head.length, 0];
     while (shown < lines.length && used + 1 + lines[shown].length + 1 + tail(shown + 1).length <= max) used += 1 + lines[shown++].length;
-    return [head, ...lines.slice(0, shown), tail(shown)].join('\n');
+    return [head, ...lines.slice(0, shown), tail(shown)].join('\n').slice(0, max);
 }
 
 /** PURE: 서버의 도구 목록 글 — 늘 상한 안이다 */
@@ -100,7 +114,7 @@ export function formatToolListing(server: string, tools: readonly ListedTool[], 
 export function formatToolDetail(server: string, t: ListedTool, limits: Limits = MCP_TOOL_LISTING): string {
     const head = `${P.full(server)}\n`;
     const render = (description: string): string => head + JSON.stringify({ tool: t.tool, inputSchema: t.inputSchema, description }, null, 2);
-    const description = t.description ?? '';
+    const description = aboutOf(t);
     const whole = render(description);
     if (whole.length <= limits.MAX_CHARS) return whole;
     const room = limits.MAX_CHARS - render('').length;

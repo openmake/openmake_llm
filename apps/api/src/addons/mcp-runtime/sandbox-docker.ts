@@ -117,6 +117,7 @@ import {
 } from '../../runtime-ports/plugin-path-vars';
 import { sandboxResourceLimits } from './sandbox-browser';
 import { needsPlaywrightBrowser, playwrightBrowsersFromEnv, wrapWithPlaywrightInstall } from './sandbox-playwright';
+import { wrapWithSelfNpxLink } from './sandbox-self-npx';
 export { resolveDocker };
 
 /** 사용자 MCP 서버를 격리할 수 없을 때의 거부 문구 (W3 S2·E1 — 환경 무관). */
@@ -329,7 +330,8 @@ export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string
         const browsers = playwrightBrowsersFromEnv(input.env);
         a.push(...wrapWithPlaywrightInstall(command, args, browsers.length > 0 ? browsers : undefined));
     } else {
-        a.push(command, ...args);
+        // 도구 안에서 자기 패키지를 npx 로 다시 부르는 서버는 설치본을 이어 준 뒤 띄운다(sandbox-self-npx).
+        a.push(...(wrapWithSelfNpxLink(command, args) ?? [command, ...args]));
     }
     return a;
 }

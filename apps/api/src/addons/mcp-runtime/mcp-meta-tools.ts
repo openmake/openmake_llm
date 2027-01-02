@@ -14,8 +14,7 @@ import { MCP_TOOL_LISTING } from '../../config/mcp-tool-listing';
 import { TOOL_NAME_SUGGEST } from '../../config/tool-name-suggest';
 import type { ToolRouter } from './tool-router';
 import { ambiguousServerMessage, findCallServer, noOwnServerMessage, pickServerName } from './server-name';
-import { formatToolDetail, formatToolListing, missingRequiredArgs, toolSignature, type ListedTool } from './tool-listing';
-import { TOOL_LISTING_PROMPT } from './tool-listing-prompt';
+import { formatToolDetail, formatToolListing, missingArgsHint, type ListedTool } from './tool-listing';
 
 export const MCP_META_TOOL_NAMES = ['mcp_list_tools', 'mcp_call'] as const;
 /** resources/prompts 메타 도구(F13.2) — 상시 노출이 아니라 의도 턴(MCP_RESOURCE_INTENT_PATTERNS)에만. */
@@ -82,9 +81,8 @@ async function withMissingArgs(result: MCPToolResult, t: ListedTool | undefined,
     const { classifyToolError } = await import('../../runtime-ports/tool-runtime');
     const reason = result.content.map((c) => ('text' in c && typeof c.text === 'string' ? c.text : '')).join('\n');
     if (!MCP_TOOL_LISTING.ARG_HINT_CATEGORIES.includes(classifyToolError(reason).category)) return result;
-    const missing = missingRequiredArgs(t.inputSchema, args);
-    if (missing.length === 0) return result;
-    return { ...result, content: [...result.content, { type: 'text', text: TOOL_LISTING_PROMPT.missingArgs(missing, toolSignature(t)) }] };
+    const hint = missingArgsHint(t, args);
+    return hint ? { ...result, content: [...result.content, { type: 'text', text: hint }] } : result;
 }
 
 const mcpListToolsTool: MCPToolDefinition = {
@@ -155,13 +153,18 @@ const mcpListToolsTool: MCPToolDefinition = {
     },
 };
 
-/** 실제로 부른 도구(`서버::도구`)의 이름과 입력 스키마 — 실행 경로와 같이 사용자 풀을 먼저 본다. 모르면 undefined */
-async function calledTool(userId: string, target: string, globalTools: readonly ListedTool[] | undefined): Promise<ListedTool | undefined> {
+/**
+ * 실제로 부른 도구(`서버::도구`)의 이름과 입력 스키마 — 실행 경로와 같이 사용자 풀을 먼저, 그다음 전역 서버를 본다. 모르면 undefined.
+ * 별칭이나 같은 이름의 전역 서버로 이어진 호출이 있으므로 모델이 댄 서버가 아니라 부른 이름 전체로 찾는다.
+ */
+async function calledTool(router: ToolRouter, userId: string, target: string): Promise<ListedTool | undefined> {
     const { collectUserPoolTools } = await import('./user-pool-tools');
     const { getUserMCPPool } = await import('./user-pool');
     const own = collectUserPoolTools(getUserMCPPool(), userId).find((e) => e.tool.name === target);
     if (own) return { tool: own.originalToolName, description: own.tool.description, inputSchema: own.tool.inputSchema };
-    return globalTools?.find((t) => target.endsWith(`${MCP_NAMESPACE_SEPARATOR}${t.tool}`));
+    return router.getGlobalToolGroups()
+        .flatMap((g) => g.tools.map((t) => ({ name: `${g.displayName}${MCP_NAMESPACE_SEPARATOR}${t.tool}`, t })))
+        .find((x) => x.name === target)?.t;
 }
 
 const mcpCallTool: MCPToolDefinition = {
@@ -234,7 +237,7 @@ const mcpCallTool: MCPToolDefinition = {
         // 경로 인자를 그대로 넘길지와 부르기 직전의 서버 확인은 직접 호출과 같은 규칙이다(ToolRouter.boundCall).
         const { exec, pathArgsAsIs } = router.boundCall(target, toolArgs, context, opts);
         const result = await executeToolSecurely(exec, target, toolArgs, context, { deepArgScan: true, pathArgsAsIs });
-        return withMissingArgs(result, await calledTool(userId, target, globalGroup?.tools), toolArgs);
+        return withMissingArgs(result, await calledTool(router, userId, target), toolArgs);
     },
 };
 

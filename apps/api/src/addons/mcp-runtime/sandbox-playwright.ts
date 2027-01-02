@@ -65,7 +65,7 @@ function packageName(spec: string): string {
 }
 
 /** npm 패키지 스펙(`pkg@1.0`, `@scope/pkg@^1`)에서 이름만. */
-function npmPackageName(spec: string): string {
+export function npmPackageName(spec: string): string {
     const at = spec.indexOf('@', spec.startsWith('@') ? 1 : 0);
     return at < 0 ? spec : spec.slice(0, at);
 }
@@ -140,7 +140,7 @@ export function xvfbStartScript(): string {
 }
 
 /** npx 인자를 옵션·패키지 스펙(`--package`)·첫 위치 인자로 가른다. */
-function splitNpxArgs(args: string[]): { opts: string[]; packages: string[]; positional?: string } {
+export function splitNpxArgs(args: string[]): { opts: string[]; packages: string[]; positional?: string } {
     const opts: string[] = [];
     const packages: string[] = [];
     for (let i = 0; i < args.length; i++) {

@@ -22,6 +22,12 @@ export const MCP_TOOL_LISTING = {
     MAX_CHARS: MAX_TOOL_RESULT_CHARS,
     /** 도구·인자 이름 하나의 글자 상한 — 서버가 보낸 문자열이다 */
     NAME_MAX_CHARS: 128,
+    /** 필수 인자 안내 하나의 글자 상한 — 실패 결과 끝에 붙는 글이라 짧게 둔다 */
+    HINT_MAX_CHARS: 1000,
+    /** 찾는 말과 도구 이름을 낱말로 나누는 자리 */
+    WORD_BREAK_RE: /[\s,_/.:;()"'-]+/,
+    /** 끝 글자를 조사로 보고 떼어 볼 한글 낱말 — 세 글자부터(두 글자 낱말은 그대로 둔다) */
+    HANGUL_TAIL_RE: /^[가-힣]{3,}$/,
     TIERS: [
         { args: 'all', descriptionChars: 120 },
         { args: 'required', descriptionChars: 80 },
