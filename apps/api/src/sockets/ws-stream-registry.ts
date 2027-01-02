@@ -28,12 +28,16 @@ import { randomUUID } from 'crypto';
 import { WS_STREAM_ABORT_SUPERSEDED } from '@openmake/config';
 import { createLogger } from '../utils/logger';
 import { WEBSOCKET_TIMEOUTS, WS_LIMITS } from '../config/timeouts';
+import { GENERATION_PROGRESS_EVENT } from '../services/chat-service/generation-progress';
 import type { ExtendedWebSocket } from './ws-types';
 
 const log = createLogger('WsStreamRegistry');
 
 /** 본문 스냅샷으로 접히는 이벤트 — 재생하지 않고 stream_resume.content/thinking 에 합친다. */
 const SNAPSHOT_EVENT_TYPES = new Set(['token', 'thinking']);
+/** 그 순간만 맞는 이벤트 — 늦게 재생하면 이미 나온 본문 뒤에 지난 상태가 보인다 */
+const isMomentary = (payload: Record<string, unknown>): boolean =>
+    payload.type === 'system_event' && (payload.payload as { type?: unknown } | undefined)?.type === GENERATION_PROGRESS_EVENT;
 /** 스트림 종료 이벤트 — 이 뒤로는 새 이벤트가 오지 않는다. */
 const TERMINAL_EVENT_TYPES = new Set(['done', 'error', 'aborted']);
 
@@ -191,7 +195,7 @@ export class InFlightStreamRegistry {
                 entry.deliveredSeq = seq;
             } catch (e) { log.warn('[WsStream] send 실패:', e); }
         }
-        if (SNAPSHOT_EVENT_TYPES.has(type)) return; // 스냅샷으로 대체
+        if (SNAPSHOT_EVENT_TYPES.has(type) || isMomentary(payload)) return; // 스냅샷으로 대체하거나 재생하지 않는다
         if (this.ringMax > 0 || !delivered) this.pushRing(entry, seq, serialized);
     }
 

@@ -85,6 +85,8 @@ export interface ChatStreamCallbacks {
     onToken?: (token: string) => void;
     /** Thinking 토큰 수신 (thinking 모델 전용) */
     onThinking?: (token: string) => void;
+    /** 상류에서 조각이 하나 왔다 — 글이 없는 조각도 센다. 그 조각의 다른 콜백보다 먼저 부른다 */
+    onChunk?: () => void;
     /** 이 응답의 첫 툴 호출 조각이 도착했다 — 인자가 다 오기 전에 부른다(호출당 0~1회) */
     onToolCallStart?: () => void;
     /** 툴 호출 요청 수신 (tool calling 모델 전용) */
