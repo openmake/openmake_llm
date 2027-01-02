@@ -218,7 +218,7 @@ export function jestGroups(tests, env) {
   delete withoutDatabase.TEST_DATABASE_URL;
   return [
     { name: 'jest-db', tests: [...tests].filter(test => DB_TEST_RE.test(test)), args: ['--maxWorkers=1'], env },
-    { name: 'jest', tests: [...tests].filter(test => !DB_TEST_RE.test(test)), args: [`--maxWorkers=${env.PROBE_WORKERS || 2}`], env: withoutDatabase },
+    { name: 'jest', tests: [...tests].filter(test => !DB_TEST_RE.test(test)), args: [], env: withoutDatabase },
   ].filter(group => group.tests.length);
 }
 export async function runFeatures(files, options = {}) {
@@ -228,10 +228,9 @@ export async function runFeatures(files, options = {}) {
   const phases = phaseTimer();
   phases.start('select');
   const { selection, related, tests, typeOnly } = selectRelatedTests(files, { cwd: root, env: options.env, log: options.log });
+  let notExecuted = [], jestSuites;
   phases.end();
-  let notExecuted = [], jestSuites, hostSetup, iosScripts;
-  const runJest = async () => {
-    if (!tests.size) return;
+  if (tests.size) {
     const temporary = mkdtempSync(resolve(tmpdir(), 'omk-feature-jest-'));
     try {
       const groups = jestGroups(tests, env).map(group => ({ ...group, report: resolve(temporary, `${group.name}.json`) }));
@@ -246,53 +245,52 @@ export async function runFeatures(files, options = {}) {
       jestSuites = suiteTimes(results, root);
       for (const { file, reason } of notExecuted) (options.log || console.error)(`Local-only test NOT run here (${reason}): ${file}`);
     } finally { rmSync(temporary, { recursive: true, force: true }); }
-  };
-  const runSuites = async () => {
-    if (selection.web) { phases.start('web'); await run('npm', ['run', 'test:web']); }
-    if (selection.releasePr) {
-      phases.start('release-pr');
-      const runtime = 'scripts/pipeline/release-please';
-      await run('npm', ['ci', '--prefix', runtime, '--ignore-scripts', '--no-audit', '--no-fund']);
-      await run(process.execPath, ['--test', `${runtime}/release-pr.contract.test.mjs`]);
-    }
-    if (selection.pipeline) {
-      phases.start('pipeline');
-      const files = readdirSync(resolve(root, 'tests/pipeline')).filter(f => f.endsWith('.test.mjs'));
-      if (!files.length) throw new Error('Empty required pipeline test suite');
-      const additional = ['scripts/ci', 'scripts/pipeline', 'scripts/vllm'].flatMap(dir => readdirSync(resolve(root, dir)).filter(f => f.endsWith('.test.mjs')).map(f => `${dir}/${f}`));
-      await run(process.execPath, ['--test', ...files.map(f => `tests/pipeline/${f}`), ...additional]);
-      phases.start('environment');
-      for (const script of environmentTests(root)) await run('bash', [script]);
-    }
-    if (selection.infra) { phases.start('infra'); await run('npm', ['run', 'test:infra']); }
-    if (selection.bridge) { phases.start('bridge'); await run('npm', ['test', '--workspace=@openmake/local-bridge-core']); }
-    // apps/discord-bot is its own workspace (node --test, see its package.json), not part of the apps/api Jest project.
-    if (selection.discordBot) { phases.start('discord-bot'); await run('npm', ['test', '--workspace=openmake-discord-bot']); }
-    // The CLI workspace has no Jest project: its tsc build, then the fixtures that drive the built CLI.
-    if (selection.cli) {
-      phases.start('cli');
-      await run('npm', ['run', 'build', '--workspace=@openmake/cli']);
-      await run(process.execPath, ['--test', ...readdirSync(resolve(root, 'apps/cli/test')).filter(f => f.endsWith('.test.mjs')).map(f => `apps/cli/test/${f}`)]);
-    }
-    if (selection.hostSetup) {
-      phases.start('host-setup');
-      const { portable, macOnly } = hostSetupTests(root);
-      const platform = options.platform || process.platform;
-      const executed = platform === 'darwin' ? [...portable, ...macOnly] : portable;
-      for (const file of executed) await run(...(file.endsWith('.mjs') ? [process.execPath, ['--test', file]] : ['bash', [file]]));
-      hostSetup = { platform, executed, delegatedToMacJob: platform === 'darwin' ? [] : macOnly };
-    }
-    if (selection.iosScripts) {
-      phases.start('ios-scripts');
-      const { macOnly, macJobOnly } = iosScriptTests(root);
-      const platform = options.platform || process.platform;
-      const executed = platform === 'darwin' ? macOnly : [];
-      for (const file of executed) await run('bash', [file]);
-      iosScripts = { platform, executed, delegatedToMacJob: [...(platform === 'darwin' ? [] : macOnly), ...macJobOnly] };
-    }
-    phases.end();
-  };
-  if (env.PROBE_BESIDE === '0') { await runJest(); await runSuites(); } else await all([runJest(), runSuites()]);
+  }
+  if (selection.web) { phases.start('web'); await run('npm', ['run', 'test:web']); }
+  if (selection.releasePr) {
+    phases.start('release-pr');
+    const runtime = 'scripts/pipeline/release-please';
+    await run('npm', ['ci', '--prefix', runtime, '--ignore-scripts', '--no-audit', '--no-fund']);
+    await run(process.execPath, ['--test', `${runtime}/release-pr.contract.test.mjs`]);
+  }
+  if (selection.pipeline) {
+    phases.start('pipeline');
+    const files = readdirSync(resolve(root, 'tests/pipeline')).filter(f => f.endsWith('.test.mjs'));
+    if (!files.length) throw new Error('Empty required pipeline test suite');
+    const additional = ['scripts/ci', 'scripts/pipeline', 'scripts/vllm'].flatMap(dir => readdirSync(resolve(root, dir)).filter(f => f.endsWith('.test.mjs')).map(f => `${dir}/${f}`));
+    await run(process.execPath, ['--test', ...files.map(f => `tests/pipeline/${f}`), ...additional]);
+    phases.start('environment');
+    for (const script of environmentTests(root)) await run('bash', [script]);
+  }
+  if (selection.infra) { phases.start('infra'); await run('npm', ['run', 'test:infra']); }
+  if (selection.bridge) { phases.start('bridge'); await run('npm', ['test', '--workspace=@openmake/local-bridge-core']); }
+  // apps/discord-bot is its own workspace (node --test, see its package.json), not part of the apps/api Jest project.
+  if (selection.discordBot) { phases.start('discord-bot'); await run('npm', ['test', '--workspace=openmake-discord-bot']); }
+  // The CLI workspace has no Jest project: its tsc build, then the fixtures that drive the built CLI.
+  if (selection.cli) {
+    phases.start('cli');
+    await run('npm', ['run', 'build', '--workspace=@openmake/cli']);
+    await run(process.execPath, ['--test', ...readdirSync(resolve(root, 'apps/cli/test')).filter(f => f.endsWith('.test.mjs')).map(f => `apps/cli/test/${f}`)]);
+  }
+  let hostSetup;
+  if (selection.hostSetup) {
+    phases.start('host-setup');
+    const { portable, macOnly } = hostSetupTests(root);
+    const platform = options.platform || process.platform;
+    const executed = platform === 'darwin' ? [...portable, ...macOnly] : portable;
+    for (const file of executed) await run(...(file.endsWith('.mjs') ? [process.execPath, ['--test', file]] : ['bash', [file]]));
+    hostSetup = { platform, executed, delegatedToMacJob: platform === 'darwin' ? [] : macOnly };
+  }
+  let iosScripts;
+  if (selection.iosScripts) {
+    phases.start('ios-scripts');
+    const { macOnly, macJobOnly } = iosScriptTests(root);
+    const platform = options.platform || process.platform;
+    const executed = platform === 'darwin' ? macOnly : [];
+    for (const file of executed) await run('bash', [file]);
+    iosScripts = { platform, executed, delegatedToMacJob: [...(platform === 'darwin' ? [] : macOnly), ...macJobOnly] };
+  }
+  phases.end();
   return { selection, relatedTests: [...tests].map(path => relative(root, path)), typeOnly, phases: phases.seconds, ...(jestSuites ? { jestSuites } : {}), ...(notExecuted.length ? { notExecuted } : {}), ...(hostSetup ? { hostSetup } : {}), ...(iosScripts ? { iosScripts } : {}) };
 }
 const isMain = isEntrypoint(import.meta.url);

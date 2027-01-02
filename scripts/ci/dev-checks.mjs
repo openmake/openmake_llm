@@ -108,7 +108,6 @@ export async function main(sha, { output = resolve(root, 'logs/dev-checks.json')
     await mkdir(join(temporary, 'home'));
     const env = {
       PATH: process.env.PATH, HOME: join(temporary, 'home'), TMPDIR: temporary,
-      PROBE_BESIDE: process.env.PROBE_BESIDE, PROBE_WORKERS: process.env.PROBE_WORKERS,
       CI: 'true', NODE_ENV: 'test', DATABASE_URL: isolated.href, TEST_DATABASE_URL: isolated.href,
       JWT_SECRET: 'pipeline-disposable-jwt-secret-32bytes', API_KEY_PEPPER: 'pipeline-disposable-pepper',
       TOKEN_ENCRYPTION_KEY: '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff',

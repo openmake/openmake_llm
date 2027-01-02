@@ -35,13 +35,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: split-2, beside: '0', workers: '2' }
-          - { name: split-3, beside: '0', workers: '3' }
-          - { name: beside-2, beside: '1', workers: '2' }
-          - { name: beside-3, beside: '1', workers: '3' }
+        name: [repeat-1, repeat-2, repeat-3]
 
-    # 일회용 PostgreSQL — 이미지는 ci.yml·infra/docker-compose.yml 과 같은 판(scripts/ci/db-image-pin.test.mjs).
     services:
       postgres:
         image: pgvector/pgvector:1.0.0-pg16-trixie
@@ -87,8 +82,6 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://openmake:openmake_test@localhost:5433/openmake_llm_test
           TESTED_SHA: ${{ github.sha }}
-          PROBE_BESIDE: ${{ matrix.beside }}
-          PROBE_WORKERS: ${{ matrix.workers }}
         run: |
           nproc; free -m | head -2
           npm run test:dev -- "$TESTED_SHA"
