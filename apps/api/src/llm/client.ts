@@ -31,6 +31,7 @@ import { reserveUserQuota, settleUserQuota, type QuotaReservation } from './user
 import { streamChat, nonStreamChat } from './stream-parser';
 import { isCutAnswer } from './stream-abort';
 import { defaultStallLimits, withStallWatch, type StreamStallLimits } from './stream-stall';
+import { createStreamTally } from './stream-tally';
 import { ProviderError } from '../providers/provider-errors';
 import { buildExtraBody } from './reasoning-adapter';
 import { buildSchedulingFields, mergeExtraBody } from './scheduling-fields';
@@ -277,6 +278,7 @@ export class LLMClient {
         const stall = advancedOptions?.stall && {
             ...defaultStallLimits({ external: this.config.quotaExempt === true, inputTokens: estimateMessageTokens(effectiveMessages) }), ...advancedOptions.stall,
         };
+        const tally = onToken ? createStreamTally({ model: poolDecision.model, requestClass: advancedOptions?.requestClass }) : undefined;
         return withSpan(
             'llm-client',
             'llm.chat',
@@ -284,24 +286,30 @@ export class LLMClient {
                 const result = await (onToken
                     ? withStallWatch(stall, { model: poolDecision.model, signal: advancedOptions?.signal }, (signal, touch) => streamChat(
                         this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, signal,
-                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, () => { touch(); advancedOptions?.onChunk?.(); }, advancedOptions?.onToolCallStart))
+                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, (delta, held) => { touch(); tally?.note(delta, held); advancedOptions?.onChunk?.(); }, advancedOptions?.onToolCallStart))
                     : nonStreamChat(this.openai, request, extraBody, advancedOptions?.signal)).catch((err: unknown) => {
                     // 답을 받기 전에 끊은 호출도 답 도중에 끊긴 호출과 같게 적는다. 상류가 번호로 거절했거나 상류에 닿지 못한 것은 끊은 것이 아니다.
-                    if ((advancedOptions?.signal?.aborted || (err instanceof ProviderError && err.code === 'UPSTREAM_TIMEOUT')) && typeof (err as { status?: unknown } | null)?.status !== 'number' && !(err instanceof APIConnectionError)) {
+                    const stopped = (advancedOptions?.signal?.aborted || (err instanceof ProviderError && err.code === 'UPSTREAM_TIMEOUT')) && typeof (err as { status?: unknown } | null)?.status !== 'number' && !(err instanceof APIConnectionError);
+                    tally?.end(stopped ? 'cut' : 'failed');
+                    if (stopped) {
                         recordLlmRequestMetric({
                             ...metricBase(), ttftMs: onToken && firstChunkAt !== null ? firstChunkAt - startedAt : null, totalMs: Date.now() - startedAt, finishReason: 'aborted',
+                            completionTokens: tally?.tokens() || null,
                         });
                     }
                     throw err;
                 });
+                const cut = isCutAnswer(result);
+                tally?.end(cut ? 'cut' : 'complete');
                 recordLlmRequestMetric({
                     ...metricBase(),
                     ttftMs: onToken && firstChunkAt !== null ? firstChunkAt - startedAt : null,
                     totalMs: Date.now() - startedAt,
                     promptTokens: result.metrics?.prompt_tokens ?? null,
-                    completionTokens: result.metrics?.completion_tokens ?? null,
+                    // 끊긴 호출에는 상류의 사용량이 없다 — 받은 글로 어림한다
+                    completionTokens: result.metrics?.completion_tokens ?? ((cut && tally?.tokens()) || null),
                     // 다 오기 전에 끊긴 답은 모델이 끝낸 것과 구별한다
-                    finishReason: isCutAnswer(result) ? 'aborted' : result.metrics?.finish_reason ?? null,
+                    finishReason: cut ? 'aborted' : result.metrics?.finish_reason ?? null,
                 });
                 const totalTokens =
                     (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);

@@ -62,6 +62,8 @@ export const LLM_TIMEOUTS = {
      * fast-fail 이 걸리는 첫 시도는 그것이 대신하고, 다른 모델로 다시 부른 시도와 fast-fail 을 끈 구성에 쓴다. env override: LLM_STREAM_FIRST_CHUNK_TIMEOUT_MS
      */
     STREAM_FIRST_CHUNK_TIMEOUT_MS: readNonNegativeMs(process.env.LLM_STREAM_FIRST_CHUNK_TIMEOUT_MS, 120000),
+    /** 흘려 받는 모델 호출의 중간 기록 간격 (ms) — 이만큼 지난 뒤 처음 온 조각에서 받은 양을 적는다 */
+    STREAM_REPORT_INTERVAL_MS: 2 * 60 * 1000,
     /**
      * 내부 모델 스트리밍 채팅: 첫 청크 뒤 청크 사이 유휴 상한 (ms). 0 = 끔. 에이전트 작업의 TURN_STREAM_IDLE_MS 와 같은 값이다 —
      * 추론과 도구 인자도 청크로 오며, 5,145토큰을 쓰는 290초 동안 간격은 4초 미만이었다(2026-10-05 실측). env override: LLM_STREAM_IDLE_TIMEOUT_MS
@@ -165,6 +167,8 @@ export const WEBSOCKET_TIMEOUTS = {
      * 탭 백그라운드·앱 전환으로 끊긴 클라이언트가 이 안에 `resume` 하면 이어받고, 없으면 abort.
      */
     STREAM_DETACH_GRACE_MS: Number(process.env.WS_STREAM_DETACH_GRACE_MS) || 5 * 60 * 1000,
+    /** 서버가 꺼질 때 멈춘 답이 저장되기를 기다리는 상한 (ms) */
+    STREAM_STOP_WAIT_MS: 3000,
     /** detach 상태에서 생성이 끝났을 때 결과 스냅샷을 보관하는 시간 (ms) — 늦은 재연결용, 기본 2분 */
     STREAM_RESULT_RETENTION_MS: Number(process.env.WS_STREAM_RESULT_RETENTION_MS) || 2 * 60 * 1000,
 } as const;
