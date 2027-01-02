@@ -1,8 +1,7 @@
 # ==============================================================
 # GitHub Actions CI Pipeline
 # ==============================================================
-# 작업: Scope(문자열·커밋 신원 검사, 출시 PR 판별) → 동시에 Jest / DB Tests / Build · Web · Lint · Eval → CI Gate(결과를 모은다)
-#   release-please 의 출시 PR 은 가운데 셋 대신 Release PR checks 만 돈다. 브랜치 보호는 CI Gate 하나만 요구한다.
+# 작업: Jest / DB Tests / Build · Web · Lint · Eval 을 동시에 돌리고 CI Gate 가 결과를 모은다. 브랜치 보호는 CI Gate 하나만 요구한다.
 #   되풀이되는 준비 단계는 YAML 앵커(&checkout 등)로 한 번만 적는다.
 # 로컬 `npm test`/`npm run build`/`npm run lint` 와 같은 스크립트로 돈다(별도 미러 스크립트 없음).
 # Docker 빌드·이미지 사용 없음(프로젝트 방침) — 예외: Gate 1.5 DB 테스트용 PostgreSQL 서비스 컨테이너(설계 D3, 이 job 안에서만 사는 빈 DB)
@@ -31,16 +30,13 @@ env:
   TOKEN_ENCRYPTION_KEY: '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff'
 
 jobs:
-  # 빠른 공통 검사와, 나머지 작업 중 무엇을 돌릴지 정하는 일. 여기서 실패하면 뒤 작업은 시작하지 않고 CI Gate 가 실패한다.
-  scope:
-    name: Scope
+  jest:
+    name: Jest
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 50
     # Source CI executes repository code with a read-only token.
     permissions:
       contents: read
-    outputs:
-      release_only: ${{ steps.release-only.outputs.release_only }}
     steps:
       - &checkout
         name: Checkout
@@ -56,46 +52,6 @@ jobs:
           node-version-file: '.node-version'
           cache: 'npm'
 
-      # ─── Gate 0.1: Environment-specific strings ───
-      # 환경 고유 정보(조직 서버·계정·주소) 차단 — 범용 규칙 + 저장소 밖 조직 목록(비밀값 OMK_FORBIDDEN_STRINGS, 쉼표·줄바꿈 구분).
-      # 비밀값이 없으면(포크 PR 등) 범용 규칙만 본다. 걸린 비밀값은 값이 아니라 번호로만 출력한다.
-      - name: "Gate 0.1: Environment-specific strings"
-        env:
-          OMK_FORBIDDEN_STRINGS: ${{ secrets.OMK_FORBIDDEN_STRINGS }}
-        run: node scripts/ci/org-specific-strings.mjs
-
-      # 커밋 작성자·커미터·트레일러 메일은 GitHub noreply 만, 이름은 조직 목록과 대조 — 공개 저장소에 개인정보가 남지 않게 한다.
-      # 이미 올라간 커밋을 사후에 잡는 검출이다(기록을 막는 것은 계정의 노출 push 차단 설정, push 전에는 `npm run check:commit-identity` 수동 실행).
-      # PR: 기준 브랜치와의 merge-base 부터. push: 직전 끝(before)부터 — 새 브랜치(before 가 0)와 force-push(이력 재작성 등,
-      # before 가 어느 ref 에서도 닿지 않는다)는 건너뛴다.
-      # main 이 아닌 쪽(dev push·base 가 main 이 아닌 PR)은 origin/main 에서 닿는 커밋을 뺀다 — main 커밋은 main 의 push·PR 검사가
-      # 판정하므로, main→dev 병합이 검사 도입 전의 옛 main 커밋을 범위로 끌어와 다시 걸리지 않게 한다(main 쪽은 제외 없이 본다).
-      - name: "Gate 0.2: Commit identity"
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && !github.event.forced && github.event.before != '0000000000000000000000000000000000000000')
-        env:
-          OMK_FORBIDDEN_STRINGS: ${{ secrets.OMK_FORBIDDEN_STRINGS }}
-          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.event.pull_request.base.ref) || github.event.before }}
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-          EXCLUDE: ${{ ((github.event_name == 'push' && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.base.ref != 'main')) && 'origin/main' || '' }}
-        run: node scripts/ci/commit-identity.mjs "$BASE" "$HEAD_SHA" --exclude "$EXCLUDE"
-
-      # release-please 가 만든 출시 PR 은 판 번호와 변경 기록만 바꾼다 — 그 내용은 main 에 들어올 때 이미 전체 묶음을 지났고,
-      # 병합된 뒤 main push 에서 전체가 다시 돈다. 그래서 출시 PR 은 아래 release 작업만 돈다. 조건이 하나라도 어긋나면 전체를 돌린다.
-      - name: "Release PR?"
-        id: release-only
-        run: node scripts/ci/release-only-pr.mjs >> "$GITHUB_OUTPUT"
-
-  jest:
-    name: Jest
-    needs: scope
-    if: needs.scope.outputs.release_only != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
-    permissions:
-      contents: read
-    steps:
-      - *checkout
-      - *node
       # npm 은 .npm-version 판으로 — 서버(omk env update)·설치기와 같은 판을 쓴다(node 에 딸린 판은 node 판마다 다르다).
       - &npm
         name: npm (.npm-version)
@@ -124,8 +80,6 @@ jobs:
 
   db:
     name: DB Tests
-    needs: scope
-    if: needs.scope.outputs.release_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -175,8 +129,6 @@ jobs:
   # 빌드 산출물을 쓰는 단계(웹 시험·평가)가 함께 있다.
   checks:
     name: Build · Web · Lint · Eval
-    needs: scope
-    if: needs.scope.outputs.release_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -186,6 +138,29 @@ jobs:
       - *node
       - *npm
       - *install
+
+      # ─── Gate 0.1: Environment-specific strings ───
+      # 환경 고유 정보(조직 서버·계정·주소) 차단 — 범용 규칙 + 저장소 밖 조직 목록(비밀값 OMK_FORBIDDEN_STRINGS, 쉼표·줄바꿈 구분).
+      # 비밀값이 없으면(포크 PR 등) 범용 규칙만 본다. 걸린 비밀값은 값이 아니라 번호로만 출력한다.
+      - name: "Gate 0.1: Environment-specific strings"
+        env:
+          OMK_FORBIDDEN_STRINGS: ${{ secrets.OMK_FORBIDDEN_STRINGS }}
+        run: node scripts/ci/org-specific-strings.mjs
+
+      # 커밋 작성자·커미터·트레일러 메일은 GitHub noreply 만, 이름은 조직 목록과 대조 — 공개 저장소에 개인정보가 남지 않게 한다.
+      # 이미 올라간 커밋을 사후에 잡는 검출이다(기록을 막는 것은 계정의 노출 push 차단 설정, push 전에는 `npm run check:commit-identity` 수동 실행).
+      # PR: 기준 브랜치와의 merge-base 부터. push: 직전 끝(before)부터 — 새 브랜치(before 가 0)와 force-push(이력 재작성 등,
+      # before 가 어느 ref 에서도 닿지 않는다)는 건너뛴다.
+      # main 이 아닌 쪽(dev push·base 가 main 이 아닌 PR)은 origin/main 에서 닿는 커밋을 뺀다 — main 커밋은 main 의 push·PR 검사가
+      # 판정하므로, main→dev 병합이 검사 도입 전의 옛 main 커밋을 범위로 끌어와 다시 걸리지 않게 한다(main 쪽은 제외 없이 본다).
+      - name: "Gate 0.2: Commit identity"
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && !github.event.forced && github.event.before != '0000000000000000000000000000000000000000')
+        env:
+          OMK_FORBIDDEN_STRINGS: ${{ secrets.OMK_FORBIDDEN_STRINGS }}
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.event.pull_request.base.ref) || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          EXCLUDE: ${{ ((github.event_name == 'push' && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.base.ref != 'main')) && 'origin/main' || '' }}
+        run: node scripts/ci/commit-identity.mjs "$BASE" "$HEAD_SHA" --exclude "$EXCLUDE"
 
       # ─── Gate 0: API Contract Drift ───
       # packages/api-contracts 산출물이 TS SoT(swagger/spec-core·shared-types)와 일치하는지 검사.
@@ -259,8 +234,7 @@ jobs:
       # ─── Gate 0.7: Dependency Audit ───
       # 운영 의존성(--omit=dev)의 high 이상 npm 권고가 새로 생기면 막는다(F28.8). 기존 부채는
       # .audit-allowlist.json 에 사유·만료일과 함께 — 만료가 지나면 다시 실패한다.
-      - &audit
-        name: "Gate 0.7: Dependency Audit"
+      - name: "Gate 0.7: Dependency Audit"
         run: npm run audit:gate
 
       # ─── Gate 2: TypeScript Build ───
@@ -414,55 +388,29 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # 출시 PR 만 도는 확인. 판이 서로 맞는지는 Scope 의 판별이 이미 봤고, 여기서는 그 잠금 파일로 설치되는지까지 본다.
-  release:
-    name: Release PR checks
-    needs: scope
-    if: needs.scope.outputs.release_only == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - *checkout
-      - *node
-      - *npm
-      - *install
-      - *audit
-      - name: "release-please runtime contract"
-        run: |
-          npm ci --prefix scripts/pipeline/release-please --ignore-scripts --no-audit --no-fund
-          node --test scripts/pipeline/release-please/release-pr.contract.test.mjs
-
   # 브랜치 보호가 요구하는 유일한 검사다 — 이름을 바꾸면 병합이 막힌다(scripts/pipeline/configuration.mjs 도 이 이름을 본다).
-  # 건너뛴 필수 검사는 GitHub 이 통과로 세므로 always() 로 늘 돌고, 작업 결과를 하나씩 기대와 견준다.
-  # 기대와 다르면(실패·취소·뜻하지 않은 건너뜀) 실패한다.
+  # 건너뛴 필수 검사는 GitHub 이 통과로 세므로 always() 로 늘 돌고, 작업 결과를 하나씩 본다.
+  # 성공이 아니면(실패·취소·건너뜀) 실패한다.
   ci:
     name: CI Gate (Test → Build → Size → Lint)
-    needs: [scope, jest, db, checks, release]
+    needs: [jest, db, checks]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Every job finished as expected
+      - name: Every job succeeded
         env:
-          RELEASE_ONLY: ${{ needs.scope.outputs.release_only }}
-          SCOPE: ${{ needs.scope.result }}
           JEST: ${{ needs.jest.result }}
           DB: ${{ needs.db.result }}
           CHECKS: ${{ needs.checks.result }}
-          RELEASE: ${{ needs.release.result }}
         run: |
-          suite=success release=skipped failed=0
-          if [ "$RELEASE_ONLY" = true ]; then suite=skipped release=success; fi
+          failed=0
           expect() {
             echo "$1: $2"
-            if [ "$2" != "$3" ]; then echo "::error::$1 작업이 $2 로 끝났다(기대: $3)"; failed=1; fi
+            if [ "$2" != success ]; then echo "::error::$1 작업이 성공하지 못했다: $2"; failed=1; fi
           }
-          expect scope "$SCOPE" success
-          expect jest "$JEST" "$suite"
-          expect db "$DB" "$suite"
-          expect checks "$CHECKS" "$suite"
-          expect release "$RELEASE" "$release"
+          expect jest "$JEST"
+          expect db "$DB"
+          expect checks "$CHECKS"
           exit "$failed"
