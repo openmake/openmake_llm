@@ -114,6 +114,7 @@ export function createDiscussionEngine(
         enableFactCheck = false,
         enableDeepThinking = true,  // 🆕 기본 Deep Thinking 활성화
         userLanguage,
+        signal,
         // 🆕 컨텍스트 엔지니어링 필드 추출
         documentContext,
         webSearchContext,
@@ -398,6 +399,7 @@ ${contextInstructions}
         // 2. 라운드별 토론 (라운드 내 에이전트 의견 병렬 수집)
         let consecutiveRoundFailures = 0;
         for (let round = 0; round < maxRounds; round++) {
+            signal?.throwIfAborted();
             const roundBaseProgress = 10 + (round * 40 / maxRounds);
             const roundSpan = 40 / maxRounds;
 
@@ -433,6 +435,8 @@ ${contextInstructions}
                 logger.error(`Round ${round + 1} parallel execution failed:`, error);
                 roundResults = [];
             }
+            // 발언의 실패는 위에서 삼킨다 — 중단으로 끊긴 발언을 다시 부르지 않는다
+            signal?.throwIfAborted();
 
             // 부분 실패 보정 — 성공 수가 최소 인원에 못 미치면 *실패한 에이전트만* 1회 재시도한다.
             // (전원 재시도가 아니라 실패분만 — 성공한 의견을 버리지 않고 비용도 최소화)
@@ -475,6 +479,8 @@ ${contextInstructions}
                 if (result) opinions.push(result);
             }
         }
+
+        signal?.throwIfAborted();
 
         // 2.5. 의견이 하나도 수집되지 않은 경우 조기 종료
         if (opinions.length === 0) {
@@ -539,6 +545,7 @@ ${contextInstructions}
             progress: 90
         });
 
+        signal?.throwIfAborted(); // 합의도 측정의 실패도 삼킨다
         const finalAnswer = await synthesizeFinalAnswer(topic, opinions, crossReview, factCheckSources);
 
         // 참여자는 *실제로 의견을 낸* 전문가만 집계한다(라운드가 여럿이면 중복 제거).
