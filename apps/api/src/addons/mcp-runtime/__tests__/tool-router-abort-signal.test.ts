@@ -58,7 +58,7 @@ describe('ToolRouter — 중단 신호 전달', () => {
         const r = await new ToolRouter().executeTool('open-design::list_projects', {}, USER, { signal: ac.signal });
 
         expect(r.isError).toBeFalsy();
-        expect(client.callTool).toHaveBeenCalledWith('list_projects', {}, { signal: expect.any(AbortSignal) });
+        expect(client.callTool).toHaveBeenCalledWith('list_projects', {}, { signal: expect.any(AbortSignal), onCall: expect.any(Function) });
         const passed = (client.callTool.mock.calls[0][2] as { signal: AbortSignal }).signal;
         expect(passed.aborted).toBe(false);
         ac.abort();
@@ -75,7 +75,7 @@ describe('ToolRouter — 중단 신호 전달', () => {
         const r = await router.executeTool('g::echo', {}, undefined, { signal: ac.signal });
 
         expect(r.isError).toBeFalsy();
-        expect(globalClients[0].callTool).toHaveBeenCalledWith('echo', {}, { signal: expect.any(AbortSignal) });
+        expect(globalClients[0].callTool).toHaveBeenCalledWith('echo', {}, { signal: expect.any(AbortSignal), onCall: expect.any(Function) });
         const passed = (globalClients[0].callTool.mock.calls[0][2] as { signal: AbortSignal }).signal;
         ac.abort();
         expect(passed.aborted).toBe(true);

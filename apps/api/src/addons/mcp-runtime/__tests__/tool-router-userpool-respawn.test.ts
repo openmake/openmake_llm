@@ -15,7 +15,7 @@ jest.mock('../user-pool', () => ({ ...jest.requireActual('../user-pool'), getUse
 jest.mock('../lifecycle-supervisor', () => ({ getLifecycleSupervisor: () => ({ ensureUserServers }) }));
 
 import { releaseClock } from '../release-clock';
-import { unknownOutcomeNotice } from '../call-outcome-prompt';
+import { unknownOutcomeNotice } from '../../../prompts/tool-outcome-notices';
 import { ToolRouter } from '../tool-router';
 
 const USER = { userId: '3', role: 'user' as const };
@@ -48,7 +48,7 @@ describe('ToolRouter.executeTool — 끊긴 사용자 MCP 복구', () => {
 
         expect(r.isError).toBeFalsy();
         expect(ensureUserServers).toHaveBeenCalledWith('3', 'tool-call', { since: expect.any(Number), signal: expect.any(AbortSignal) });
-        expect(fresh.callTool).toHaveBeenCalledWith('list_projects', {}, { signal: expect.any(AbortSignal) });
+        expect(fresh.callTool).toHaveBeenCalledWith('list_projects', {}, { signal: expect.any(AbortSignal), onCall: expect.any(Function) });
     });
 
     it('풀에 남은 끊긴 client 는 호출하지 않고 빼낸 뒤 새 client 로 실행한다', async () => {
@@ -94,8 +94,29 @@ describe('ToolRouter.executeTool — 끊긴 사용자 MCP 복구', () => {
         expect(fresh.callTool).toHaveBeenCalledTimes(1);
     });
 
+    it.each(['safe', 'unknown'] as const)('재시도까지 끊기면(%s) 세 번째로 부르지 않고, 다음 호출은 새 연결로 된다', async (again) => {
+        /** 부르면 끊기는 연결 — 진짜 클라이언트처럼 상태도 내려간다 */
+        const dying = (connectionLost: 'safe' | 'unknown') => {
+            const c = fakeClient();
+            c.callTool.mockImplementation(async () => { c.status = 'error'; return { content: [{ type: 'text', text: 'Not connected' }], isError: true, connectionLost }; });
+            return c;
+        };
+        const [first, second, third] = [dying('safe'), dying(again), fakeClient()];
+        pool.add('3', 'mcp_3_od', asClient(first));
+        const next = [second, third];
+        ensureUserServers.mockImplementation(async () => { if (!pool.get('3', 'mcp_3_od')) pool.add('3', 'mcp_3_od', asClient(next.shift()!)); });
+        const calls = () => [first, second, third].map((c) => c.callTool.mock.calls.length);
+        const router = new ToolRouter();
+
+        expect((await router.executeTool(TOOL, {}, USER)).isError).toBe(true);
+        expect([calls(), ensureUserServers.mock.calls.length]).toEqual([[1, 1, 0], 1]);
+
+        expect((await router.executeTool(TOOL, {}, USER)).isError).toBeFalsy();
+        expect([calls(), second.disconnect.mock.calls.length]).toEqual([[1, 1, 1], 1]);
+    });
+
     it('이미 실행됐을 수 있는 호출은 다시 부르지 않고 그 안내를 돌려준다 — 끊긴 연결은 뺀다', async () => {
-        const stale = fakeClient({ result: { content: [{ type: 'text', text: unknownOutcomeNotice('open-design::list_projects', 'ECONNRESET') }], isError: true, connectionLost: 'unknown' } });
+        const stale = fakeClient({ result: { content: [{ type: 'text', text: unknownOutcomeNotice('disconnected') }], isError: true, connectionLost: 'unknown' } });
         const fresh = fakeClient();
         pool.add('3', 'mcp_3_od', asClient(stale));
         ensureUserServers.mockImplementation(async () => { pool.add('3', 'mcp_3_od', asClient(fresh)); });

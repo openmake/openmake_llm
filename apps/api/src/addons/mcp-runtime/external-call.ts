@@ -4,6 +4,13 @@
  * @module addons/mcp-runtime/external-call
  */
 import { MCP_EXTERNAL_TOOL_LIMITS } from '../../config/timeouts';
+import { unknownOutcomeNotice } from '../../runtime-ports/tool-outcome';
+
+/** 보낸 뒤 시간이 다 돼 결과를 모른다 — 글이 고정이라 이름을 붙여 감싸지 않고 그대로 올린다 */
+export class UnknownOutcomeError extends Error {}
+
+/** 클라이언트가 부르기 시작할 때 알려 준다 — 답하는 함수는 지금 이 호출이 이미 실행됐을 수 있는지(보냈고 읽기 전용이 아닌지) 말한다 */
+export type OnCall = (mayHaveRun: () => boolean) => void;
 
 /**
  * 외부 호출 마감(#1472) — 상위 중단과 마감을 한 신호로 묶어 하위 호출에 넘긴다. 마감이 나면 타임아웃으로 끝내면서
@@ -14,22 +21,24 @@ export async function callWithDeadline<T>(
     name: string,
     outer: AbortSignal | undefined,
     arm: (onTimeout: () => void) => { cancel(): void },
-    call: (signal: AbortSignal) => Promise<T>,
+    call: (signal: AbortSignal, onCall: OnCall) => Promise<T>,
 ): Promise<T> {
     // 준비 대기(풀 보장·재기동) 동안 호출자가 끊었으면 부르지 않는다 — 디스패처가 호출자 신호로 aborted 로 분류한다.
     if (outer?.aborted) throw new Error(`외부 도구 호출이 중단되었습니다: ${name}`);
     const deadline = new AbortController();
     const signal = outer ? AbortSignal.any([outer, deadline.signal]) : deadline.signal;
     let timer: { cancel(): void } | undefined;
+    let mayHaveRun = (): boolean => false;
     const expired = new Promise<never>((_, reject) => {
         timer = arm(() => {
-            const err = new Error(`외부 도구 타임아웃: ${name} (${MCP_EXTERNAL_TOOL_LIMITS.EXECUTION_TIMEOUT_MS}ms 초과)`);
+            const ms = MCP_EXTERNAL_TOOL_LIMITS.EXECUTION_TIMEOUT_MS;
+            const err = mayHaveRun() ? new UnknownOutcomeError(unknownOutcomeNotice('timedOut', ms)) : new Error(`외부 도구 타임아웃: ${name} (${ms}ms 초과)`);
             reject(err); // 먼저 — 하위 호출이 끊기며 내는 "aborted" 거부가 타임아웃 분류를 가리지 않게
             deadline.abort(err);
         });
     });
     try {
-        return await Promise.race([call(signal), expired]);
+        return await Promise.race([call(signal, (ask) => { mayHaveRun = ask; }), expired]);
     } finally {
         timer?.cancel();
     }

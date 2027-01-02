@@ -18,6 +18,7 @@
  */
 import { TOOL_ARG_BLOCK_HEADS } from '../prompts/tool-arg-block-notices';
 import { TOOL_CIRCUIT_OPEN_MARK, TOOL_POLICY_DENIAL_MARKS } from '../prompts/tool-denial-notices';
+import { unknownOutcomeCategory } from '../prompts/tool-outcome-notices';
 import { TOOL_ERROR_CLASSIFY_LIMITS } from '../config/runtime-limits';
 import { SSRF_BLOCKED_PREFIX } from '../config/security';
 
@@ -230,14 +231,10 @@ const POLICY_DENIAL = containsAny([
 /** 서킷 차단 표지(prompts/tool-denial-notices) — 반복 실패로 잠시 막은 것이라 정책 거절이 아니고 일시 장애다 */
 const CIRCUIT_OPEN = containsAny([TOOL_CIRCUIT_OPEN_MARK]);
 
+const UNKNOWN_OUTCOME_HINT = '이미 실행됐을 수 있습니다. 같은 호출을 바로 반복하지 말고 대상의 현재 상태부터 확인하세요.';
+
 /** 규칙 표 — 시험이 규칙마다 긴 글(20만 자) 처리 시간을 잰다(되추적 정규식이 섞이지 않게) */
 export const CATEGORY_RULES: readonly CategoryRule[] = [
-    {
-        category: 'execution',
-        pattern: /실행 결과를 확인하지 못했습니다/,
-        retryable: false,
-        hint: '이미 실행됐을 수 있습니다. 같은 호출을 바로 반복하지 말고 대상의 현재 상태부터 확인하세요.',
-    },
     {
         category: 'invalid_args',
         pattern: ARG_VALIDATION_FAILURE,
@@ -377,6 +374,9 @@ export function classifyToolError(message: string): ToolErrorClassification {
     const raw = message ?? '';
     const guidanceAt = raw.indexOf(GUIDANCE_HEAD);
     const pieces = classificationPieces(guidanceAt >= 0 ? raw.slice(0, guidanceAt) : raw);
+    // 결과를 알 수 없는 호출 — 분류는 끝난 사유대로 두고, 재시도를 권하지 않는 것과 안내만 따로 붙인다
+    const unknownOutcome = pieces.map(unknownOutcomeCategory).find(Boolean);
+    if (unknownOutcome) return { category: unknownOutcome, retryable: false, hint: UNKNOWN_OUTCOME_HINT };
     for (const rule of CATEGORY_RULES) {
         if (pieces.some((piece) => rule.pattern.test(rule.mask ? rule.mask(piece) : piece))) {
             return { category: rule.category, retryable: rule.retryable, hint: rule.hint };

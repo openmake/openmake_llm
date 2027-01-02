@@ -36,7 +36,7 @@ import type { MCPToolDefinition } from '../../tool-contract/types';
 import { getBuiltInTools } from '../../tools/builtin-tools';
 import { createLogger } from '../../utils/logger';
 import { MCP_EXTERNAL_TOOL_LIMITS } from '../../config/timeouts';
-import { assertDestination, callWithDeadline, plainTimer } from './external-call';
+import { assertDestination, callWithDeadline, plainTimer, UnknownOutcomeError, type OnCall } from './external-call';
 import { hasConnectedOwnServer } from './own-server';
 import { ServerStillStartingError, waitForUserPool, type PoolWait } from './pool-wait';
 import { releaseClock } from './release-clock';
@@ -63,7 +63,7 @@ const logger = createLogger('ToolRouter');
  * @param args - 도구 실행 인자
  * @returns 도구 실행 결과
  */
-type ExternalToolExecutor = (name: string, args: Record<string, unknown>, opts?: { signal?: AbortSignal }) => Promise<MCPToolResult>;
+type ExternalToolExecutor = (name: string, args: Record<string, unknown>, opts?: { signal?: AbortSignal; onCall?: OnCall }) => Promise<MCPToolResult>;
 
 /**
  * 불확실한 별칭 해석이 보장 뒤에도 그대로일 때, 같은 별칭의 풀 보장을 다시 하지 않는 간격.
@@ -464,9 +464,9 @@ export class ToolRouter implements ExternalToolDispatch {
             // 서버가 사용자 입력을 기다리는 동안(elicitation, F13.10)은 마감을 다시 건다
             const callTarget = (t: NonNullable<typeof target>) => callWithDeadline(name, opts?.signal,
                 (onTimeout) => inputAwareTimer(MCP_EXTERNAL_TOOL_LIMITS.EXECUTION_TIMEOUT_MS, () => t.client.isAwaitingInput?.() ?? false, onTimeout),
-                (signal) => {
+                (signal, onCall) => {
                     assertDestination(name, opts, t.entry.serverId, () => t.client.runsOutsideHost?.() ?? false);
-                    return t.client.callTool(t.entry.originalToolName, args, { signal });
+                    return t.client.callTool(t.entry.originalToolName, args, { signal, onCall });
                 });
             if (target) {
                 try {
@@ -484,6 +484,7 @@ export class ToolRouter implements ExternalToolDispatch {
                     }
                     return result;
                 } catch (e) {
+                    if (e instanceof UnknownOutcomeError) throw e;
                     const msg = e instanceof Error ? e.message : String(e);
                     throw new Error(`사용자 풀 도구 실행 실패 (${name}): ${msg}`);
                 }
@@ -501,9 +502,9 @@ export class ToolRouter implements ExternalToolDispatch {
         }
 
         // 외부 도구 실행 (타임아웃 — 출력 크기 제한은 Base 디스패처가 적용)
-        return callWithDeadline(name, opts?.signal, plainTimer, (signal) => {
+        return callWithDeadline(name, opts?.signal, plainTimer, (signal, onCall) => {
             assertDestination(name, opts, externalEntry.serverId, this.externalOutsideHost.get(externalEntry.serverId));
-            return executor(externalEntry.originalName, args, { signal });
+            return executor(externalEntry.originalName, args, { signal, onCall });
         });
     }
 
