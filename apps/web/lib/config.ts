@@ -79,10 +79,10 @@ export const CLIENT_TIMING = {
   STREAM_RESUME_MARKER_MAX_AGE_MS: envNum(process.env.NEXT_PUBLIC_STREAM_RESUME_MARKER_MAX_AGE_MS, 5 * 60_000),
   /** 새로고침 뒤 보던 대화 다시 열기 표식의 유효 시간(ms) — 새로고침은 곧바로 이어지므로, 오래된 표식은 버리고 새 대화로 연다 */
   OPEN_CHAT_MARKER_MAX_AGE_MS: envNum(process.env.NEXT_PUBLIC_OPEN_CHAT_MARKER_MAX_AGE_MS, 5 * 60_000),
-  /** 설치한 MCP 서버의 연결 상태 재조회 간격(ms) — 첫 실행은 패키지를 받느라 오래 걸린다 */
+  /** 연결 중인 MCP 서버의 상태 재조회 간격(ms) — 설치 화면과 커넥터 목록이 함께 쓴다. 첫 실행은 패키지를 받느라 오래 걸린다 */
   INSTALL_POLL_MS: envNum(process.env.NEXT_PUBLIC_INSTALL_POLL_MS, 2_000),
-  /** 위 재조회 최대 횟수 — 기본값이면 1분. 그 뒤로는 사용자가 다시 확인한다 */
-  INSTALL_POLL_LIMIT: envNum(process.env.NEXT_PUBLIC_INSTALL_POLL_LIMIT, 30),
+  /** 위 재조회 최대 횟수 — 기본값이면 6분. 그 뒤로는 사용자가 다시 확인한다 */
+  INSTALL_POLL_LIMIT: envNum(process.env.NEXT_PUBLIC_INSTALL_POLL_LIMIT, 180),
   /** react-query staleTime(ms) */
   QUERY_STALE_MS: envNum(process.env.NEXT_PUBLIC_QUERY_STALE_MS, 30_000),
 } as const;

@@ -49,7 +49,7 @@ const mkRow = (id: string, lifecycle: 'per_chat' | 'per_session', userId = 'u-1'
 function mkSupervisor(Supervisor: typeof MCPLifecycleSupervisor, Pool: typeof UserMCPPool, lastUsedAt = 0) {
     const userPool = new Pool();
     const repo = mkRepo();
-    const rows = [mkRow('s-chat', 'per_chat'), mkRow('s-session', 'per_session'), mkRow('s-chat', 'per_chat', 'u-2'), mkRow('s-session', 'per_session', 'u-2')];
+    const rows = [mkRow('s-chat', 'per_chat'), mkRow('s-session', 'per_session'), mkRow('s-chat-2', 'per_chat', 'u-2'), mkRow('s-session-2', 'per_session', 'u-2')];
     repo.listUserServers.mockImplementation(async (userId: string) => rows.filter(r => r.user_id === userId));
     repo.getServerById.mockImplementation(async (id: string) => rows.find(r => r.id === id));
     const { factory, created } = mkClientFactory(lastUsedAt);
@@ -148,7 +148,7 @@ describe('MCPLifecycleSupervisor.sweepIdleUsers(R6)', () => {
         expect(created['u-1:s-chat'].disconnect).toHaveBeenCalledTimes(1);
         expect(created['u-1:s-session'].disconnect).toHaveBeenCalledTimes(1);
         expect([...userPool.forUser('u-1')]).toHaveLength(0);
-        expect(userPool.has('u-2', 's-session')).toBe(true);
+        expect(userPool.has('u-2', 's-session-2')).toBe(true);
 
         expect(await recent.sv.sweepIdleUsers(NOW)).toEqual([]);
         expect(recent.created['u-1:s-session'].disconnect).not.toHaveBeenCalled();
@@ -174,8 +174,8 @@ describe('MCPLifecycleSupervisor.sweepIdleUsers(R6)', () => {
 
         expect(await sweeping).toEqual(['u-1']);
         expect(created['u-1:s-session'].disconnect).toHaveBeenCalledTimes(1);
-        expect(created['u-2:s-session'].disconnect).not.toHaveBeenCalled();
-        expect(userPool.has('u-2', 's-session')).toBe(true);
+        expect(created['u-2:s-session-2'].disconnect).not.toHaveBeenCalled();
+        expect(userPool.has('u-2', 's-session-2')).toBe(true);
     });
 
     test('(c\') 채팅이 열린 사용자는 활동이 오래돼도 제외', async () => {

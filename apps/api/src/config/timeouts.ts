@@ -296,6 +296,9 @@ export const MCP_GLOBAL_RECONNECT = {
     STABLE_MS: parseInt(process.env.MCP_GLOBAL_RECONNECT_STABLE_MS || '60000', 10),
 } as const;
 
+/** 수동 연결 요청이 시작을 기다리는 시간(ms) — 넘으면 202 로 답하고 시작은 이어진다. 0 이면 끝까지 기다린다 */
+export const MCP_CONNECT_REQUEST_WAIT_MS = parseInt(process.env.MCP_CONNECT_REQUEST_WAIT_MS || '20000', 10);
+
 /**
  * HTTP 서버 keep-alive (2026-08-27 운영 실측).
  *

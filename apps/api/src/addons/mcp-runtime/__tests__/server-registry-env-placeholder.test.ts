@@ -10,6 +10,7 @@ const clientCtor = jest.fn().mockImplementation(() => ({
 }));
 jest.mock('../external-client', () => ({ ExternalMCPClient: clientCtor }));
 
+import { releaseClock } from '../release-clock';
 import { MCPServerRegistry } from '../server-registry';
 import type { MCPServerConfig } from '../../../tool-contract/types';
 
@@ -26,7 +27,7 @@ describe('MCPServerRegistry.connectServer — env 자리표시자 래핑', () =>
         await registry.connectServer('srv1', base({
             command: 'npx', args: ['-y', '@modelcontextprotocol/server-postgres', '{{env.DATABASE_URL}}'],
             env: { DATABASE_URL: 'postgres://u:secret@h/db' },
-        }));
+        }), releaseClock.now());
         const cfg = clientCtor.mock.calls[0][0] as MCPServerConfig;
         expect(cfg.command).toBe('sh');
         expect(cfg.args?.join(' ')).toContain('"$DATABASE_URL"');
@@ -35,7 +36,7 @@ describe('MCPServerRegistry.connectServer — env 자리표시자 래핑', () =>
     });
 
     it('자리표시자가 없으면 command/args 원본 그대로', async () => {
-        await registry.connectServer('srv1', base({ command: 'npx', args: ['-y', 'pkg'] }));
+        await registry.connectServer('srv1', base({ command: 'npx', args: ['-y', 'pkg'] }), releaseClock.now());
         const cfg = clientCtor.mock.calls[0][0] as MCPServerConfig;
         expect(cfg.command).toBe('npx');
         expect(cfg.args).toEqual(['-y', 'pkg']);

@@ -260,7 +260,8 @@ async function resolveUserClient(userId: string, server: string, opts?: Paramete
         if ('ambiguous' in own) return failed(ambiguousServerMessage(server, own.ambiguous));
         const connected = () => { const c = pool.get(userId, own.id); return c?.getStatus().status === 'connected' ? c : undefined; };
         if (!connected()) {
-            if (pool.has(userId, own.id)) await pool.remove(userId, own.id);
+            const dead = pool.get(userId, own.id);
+            if (dead) await pool.remove(userId, own.id, dead);
             await router.ensureUserPool(userId, 'tool-call');
         }
         const client = opts.signal?.aborted ? undefined : connected();

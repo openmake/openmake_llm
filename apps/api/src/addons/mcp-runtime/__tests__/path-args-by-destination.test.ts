@@ -2,6 +2,7 @@
  * 외부 MCP 도구의 경로 인자 — 컨테이너 안·다른 장비에서 도는 서버에는 그대로, 서버에서 바로 도는 서버와 내장 도구에는
  * 사용자 폴더 기준으로 바꿔서 넘긴다. 직접 호출·별칭·mcp_call 이 같은 규칙이고, 고른 뒤 갈 곳이 바뀌면 부르지 않는다.
  */
+import { releaseClock } from '../release-clock';
 import { UserMCPPool } from '../user-pool';
 import type { ExternalMCPClient } from '../external-client';
 
@@ -175,7 +176,7 @@ describe('경로 인자 — 갈 곳', () => {
             // mcp_call 은 서버 그룹을 먼저 찾는다 — 도구 이름만 아직 모르는 상태로 만든다
             addMine('files');
             const router = mockClient.getToolRouter();
-            jest.spyOn(router, 'knownToolNames').mockImplementation(async () => { await pool.remove('3', 'mcp-files'); return ['files::read']; });
+            jest.spyOn(router, 'knownToolNames').mockImplementation(async () => { await pool.remove('3', 'mcp-files', pool.get('3', 'mcp-files')!); return ['files::read']; });
             return VIA[2][1]('files', { path: 'a.txt' });
         }],
     ])('갈 곳을 보는 동안 다른 이름의 서버가 떠도 처음 본 이름만 부른다 — %s', async (_label, run) => {
@@ -276,7 +277,7 @@ describe('경로 인자 — 갈 곳', () => {
         const outside = jest.spyOn(Real.prototype, 'runsOutsideHost').mockReturnValue(true);
         try {
             const router = mockClient.getToolRouter();
-            await new MCPServerRegistry(router).connectServer('srv-r', { id: 'srv-r', name: 'repo', transport_type: 'stdio', command: 'node' } as never);
+            await new MCPServerRegistry(router).connectServer('srv-r', { id: 'srv-r', name: 'repo', transport_type: 'stdio', command: 'node' } as never, releaseClock.now());
             const dest = (await router.destinationOf('repo::read', {}))!;
             expect([dest.serverId, dest.outsideHost()]).toEqual(['srv-r', true]);
             outside.mockReturnValue(false);

@@ -47,6 +47,9 @@ import { isControlEnvKey } from '../data/mcp-catalog-input';
 import { McpOAuthRepository } from '../data/mcp-oauth-repository';
 import { canViewServer, canDeleteServer, canStartStopServer, canUpdateServerEnv } from './mcp-visibility';
 import { connectGlobalServer } from './mcp-global-connect';
+import { releaseClock } from '../release-clock';
+import { failureTextFor } from '../connect-error-view';
+import { answerConnect, connectionBody, startingOf } from './mcp-connect-progress';
 import { assertNetworkPermitted } from '../server-network';
 import { renameMcpServer } from './mcp-server-rename';
 import { getAuditService } from '../../../services/AuditService';
@@ -157,9 +160,12 @@ export const mcpRouter = Router();
               if (client) userStatus = client.getStatus();
           }
           const effective = userStatus || regStatus;
+          const starting = startingOf(server, effective);
           // 살아있는 client 의 에러가 우선. 없을 때만 영속된 마지막 실패로 폴백한다
           // (연결된 서버에는 낡은 실패를 붙이지 않는다 — repo 쪽에서 이미 제외).
-          const live = effective?.error ? classifyConnectError(new Error(effective.error), { remote: server.transport_type !== 'stdio' }) : null;
+          // 시작 중인 전역 서버는 새 client 로 바뀌어 직전 실패를 registry 가 들고 있다.
+          const liveError = effective?.error ?? starting?.previousError;
+          const live = liveError ? classifyConnectError(new Error(liveError), { remote: server.transport_type !== 'stdio' }) : null;
           // 지금 연결돼 있으면 영속된 옛 오류(instances 이력)는 싣지 않는다 — 부팅 시 붙는 전역
           // 서버는 새 instance 행을 만들지 않아, 며칠 전 crashed 행이 "연결됨" 옆에 계속 보였다
           // (2026-08-27 점검: noapi-google-search 08-25 소유자 불일치 문구 잔존).
@@ -168,10 +174,12 @@ export const mcpRouter = Router();
           const failure = live ?? stored;
           return {
               ...server,
-              connectionStatus: effective?.status || 'disconnected',
+              connectionStatus: starting ? 'connecting' : effective?.status || 'disconnected',
+              /** 시작 중이면 단계와 시작 시각 — connectionError 는 직전 실패다 */
+              connecting: starting ? { phase: starting.phase, startedAt: starting.startedAt } : null,
               toolCount: effective?.toolCount || 0,
               lastPing: effective?.lastPing || null,
-              connectionError: failure?.message ?? null,
+              connectionError: failureTextFor(actor, server, failure),
               /** 원인 코드 — 프론트가 i18n 문구로 바꿔 보여준다 (`auth_required` 등) */
               connectionErrorCode: failure?.code ?? null,
               /** 연결은 됐지만 도구 호출이 로그인에서 막혔다 — 사유 코드(connectionErrorCode 와 같은 값) */
@@ -209,15 +217,14 @@ export const mcpRouter = Router();
       // 유저 소유 서버는 유저풀에 spawn 된 클라이언트(샌드박스 컨테이너)도 함께 정리 —
       // registry.unregisterServer 는 전역 connections 만 해제하므로, 누락 시 삭제된 서버의
       // 컨테이너가 좀비로 남아 채팅이 구 자격증명(stale env)으로 계속 도구를 호출한다.
-      if (server.user_id) {
-          const supervisor = getLifecycleSupervisor();
-          if (supervisor) {
-              await supervisor.killUserServer(String(server.user_id), id).catch((e: unknown) =>
-                  logger.warn(`서버 삭제 시 유저풀 정리 실패(삭제는 계속): ${id}: ${e instanceof Error ? e.message : String(e)}`));
-          }
-      }
+      const closeOwned = async (): Promise<void> => {
+          if (!server.user_id) return;
+          await getLifecycleSupervisor()?.killUserServer(String(server.user_id), id).catch((e: unknown) =>
+              logger.warn(`서버 삭제 시 유저풀 정리 실패(삭제는 계속): ${id}: ${e instanceof Error ? e.message : String(e)}`));
+      };
       const registry = getUnifiedMCPClient().getServerRegistry();
-      await registry.unregisterServer(id, new McpServerRepository(db.getPool()));
+      await Promise.all([closeOwned(), registry.unregisterServer(id, new McpServerRepository(db.getPool()))]);
+      await closeOwned(); // 지우기 직전에 설정을 읽은 시작이 그사이 출발했을 수 있다
       // 서버별 캐시 볼륨도 치운다 — 컨테이너가 내려가는 동안 재시도하므로 응답을 기다리게 하지 않는다.
       void removeSandboxCacheVolume(id).then((removed) => { if (removed) logger.info(`MCP 캐시 볼륨 제거: ${id}`); });
       // 동봉 파일을 펼친 폴더 — DB 행(mcp_server_files)은 서버와 함께 지워졌다
@@ -287,6 +294,7 @@ export const mcpRouter = Router();
       const actor = { id: userId, role };
       const { id } = req.params;
       const { auto_spawn: autoSpawn } = req.body as { auto_spawn: boolean };
+      const since = releaseClock.now(); // 첫 조회 전
 
       const db = getUnifiedDatabase();
       const repo = new McpCatalogRepository(db.getPool());
@@ -311,7 +319,7 @@ export const mcpRouter = Router();
           const supervisor = getLifecycleSupervisor();
           if (supervisor) {
               try {
-                  await supervisor.spawnUserServer(String(server.user_id), id);
+                  await supervisor.spawnUserServer(String(server.user_id), id, since);
                   spawned = true;
               } catch (e: unknown) {
                   logger.warn(`자동 연결 켜기 직후 spawn 실패(토글은 유지): ${id}: ${e instanceof Error ? e.message : String(e)}`);
@@ -416,6 +424,7 @@ export const mcpRouter = Router();
       const actor = { id: userId, role };
       const { id } = req.params;
       const repo = new McpCatalogRepository(getUnifiedDatabase().getPool());
+      const since = releaseClock.now(); // 첫 조회 전 — 읽는 동안 해제된 서버를 띄우지 않는다
       const target = await repo.getServerById(id);
       if (!target) {
           res.status(404).json(notFound('서버'));
@@ -444,18 +453,12 @@ export const mcpRouter = Router();
               return;
           }
           const ownerId = String(target.user_id ?? userId);
-          const client = await supervisor.spawnUserServer(ownerId, id);
-          res.json(success({ status: client.getStatus() }));
+          await answerConnect(res, target, supervisor.spawnUserServer(ownerId, id, since).then((client) => client.getStatus()), actor);
           return;
       }
 
       // 전역 서버 — /start 와 공유하는 registry 연결(복호화 포함). mcp-global-connect.ts 참고.
-      const status = await connectGlobalServer(id);
-      if (status === null) {
-          res.status(404).json(notFound('서버'));
-          return;
-      }
-      res.json(success({ status }));
+      await answerConnect(res, target, connectGlobalServer(id, since), actor);
   }));
 
   // 서버 수동 연결 해제 (POST) — 소유자 + admin
@@ -478,15 +481,15 @@ export const mcpRouter = Router();
       // connect 와 대칭 — user 소유 서버는 userPool 에 떠 있으므로 registry 만 정리하면
       // 컨테이너가 살아남아 "해제했는데 계속 동작"하게 된다.
       if (target.visibility !== 'global') {
-          const supervisor = getLifecycleSupervisor();
-          if (supervisor) {
+          // 둘을 함께 시작한다 — 해제 번호는 첫 기다림 전에 모두 오른다. 기다린 뒤에 올리면 그사이 새로 시작한 연결까지 멈춘다.
+          await Promise.all([
               // 정리 실패로 500 을 내지 않는다 — PATCH/DELETE 경로와 동일하게 경고만 남기고
               // 나머지 정리를 계속한다(해제 요청 자체는 최대한 진행시키는 편이 낫다).
-              await supervisor.killUserServer(String(target.user_id ?? userId), id).catch((e: unknown) =>
-                  logger.warn(`연결 해제 시 유저풀 정리 실패: ${id}: ${e instanceof Error ? e.message : String(e)}`));
-          }
-          // 과거 경로로 registry 에 등록됐을 수 있으니 함께 정리(멱등).
-          await getUnifiedMCPClient().getServerRegistry().disconnectServer(id).catch(() => { /* 미등록이면 무시 */ });
+              getLifecycleSupervisor()?.killUserServer(String(target.user_id ?? userId), id).catch((e: unknown) =>
+                  logger.warn(`연결 해제 시 유저풀 정리 실패: ${id}: ${e instanceof Error ? e.message : String(e)}`)),
+              // 과거 경로로 registry 에 등록됐을 수 있으니 함께 정리(멱등).
+              getUnifiedMCPClient().getServerRegistry().disconnectServer(id).catch(() => { /* 미등록이면 무시 */ }),
+          ]);
           res.json(success({ disconnected: true }));
           return;
       }
@@ -525,11 +528,6 @@ export const mcpRouter = Router();
       const extFields = await serverExtensionLookup(new McpNegotiationRepository(getUnifiedDatabase().getPool()), [id]); // MCP-5
       res.json(success({
           ...extFields(id),
-          status: effective ?? {
-              serverId: id,
-              serverName: server.name,
-              status: 'disconnected',
-              toolCount: 0,
-          },
+          ...connectionBody(server, effective, actor),
       }));
   }));
