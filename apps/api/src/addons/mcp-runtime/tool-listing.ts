@@ -3,6 +3,7 @@
  *
  * 전체 스키마가 상한(MCP_TOOL_LISTING.MAX_CHARS)에 들어가면 그대로 싣고, 넘으면 모든 도구가 보이도록 한 줄씩 줄인다
  * (이름·인자·첫 줄 설명 → 필수 인자만 → 이름만). 뒤쪽 도구가 통째로 사라지거나 필수 인자가 안 보이는 일이 없게 한다.
+ * 셸 규칙에 걸리는 인자가 있으면 막는 글자를 맨 앞에 알린다(같은 상한 안).
  * 한 도구의 전체 스키마는 `tool`, 많은 도구에서 찾기는 `query` 로 다시 조회한다.
  *
  * 서버가 쓴 글(이름·설명)은 믿을 수 없는 입력이다 — 줄인 목록에는 한 줄 데이터로 다듬어 싣는다(server-text).
@@ -10,6 +11,8 @@
  * @module addons/mcp-runtime/tool-listing
  */
 import { MCP_TOOL_LISTING, type ToolLineTier } from '../../config/mcp-tool-listing';
+import { SHELL_ARG_RULE } from '../../runtime-ports/tool-arg-rules';
+import { newScanBudget, scanForArg } from './schema-arg-scan';
 import { firstLine, oneLine } from './server-text';
 import { TOOL_LISTING_PROMPT as P } from './tool-listing-prompt';
 
@@ -78,6 +81,25 @@ export function matchTools(tools: readonly ListedTool[], query: string): ListedT
     return tools.map((t) => ({ t, s: score(t) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).map((x) => x.t);
 }
 
+/** PURE: 셸 규칙(tool-execution-guard)이 보는 인자를 가진 도구가 있으면 막는 글자를 미리 알리는 한 줄, 없으면 빈 글. 서버가 쓴 글은 넣지 않는다.
+ * jsonChars 는 이미 만든 JSON 의 길이 — 한도를 넘으면 스키마를 훑지 않고 모르는 것으로 본다 */
+function shellArgNotice(tools: readonly ListedTool[], jsonChars: number): string {
+    if (!SHELL_ARG_RULE) return '';
+    let found = jsonChars > MCP_TOOL_LISTING.SCHEMA_SCAN_MAX_CHARS;
+    const budget = newScanBudget();
+    for (const t of found ? [] : tools) {
+        // 앞 도구가 예산을 다 썼으면 남은 도구는 모르는 것이다
+        if (budget.spots === 0) {
+            found = true;
+            break;
+        }
+        const has = scanForArg(t.inputSchema, SHELL_ARG_RULE.keyRe, budget);
+        if (has === 'yes') return `${P.shellArgs(SHELL_ARG_RULE.listed)}\n`;
+        found ||= has === 'maybe';
+    }
+    return found ? `${P.shellArgsMaybe(SHELL_ARG_RULE.listed)}\n` : '';
+}
+
 /** PURE: 줄 목록을 상한까지 싣고, 넘치면 못 실은 수를 끝줄로 알린다 */
 function fitLines(head: string, lines: readonly string[], server: string, max: number): string {
     const whole = [head, ...lines].join('\n');
@@ -95,10 +117,12 @@ export function formatToolListing(server: string, tools: readonly ListedTool[], 
     const shown = matched.length > 0 ? matched : tools;
     const note = !q ? '' : `${matched.length > 0 ? P.matched(q, matched.length, tools.length) : P.noMatch(q)}\n`;
 
-    const full = `${note}${P.full(server)}\n${JSON.stringify(shown, null, 2)}`;
+    const json = JSON.stringify(shown, null, 2);
+    const notice = shellArgNotice(shown, json.length);
+    const full = `${note}${notice}${P.full(server)}\n${json}`;
     if (full.length <= limits.MAX_CHARS) return full;
 
-    const head = `${note}${P.compact(server, tools.length)}`;
+    const head = `${note}${notice}${P.compact(server, tools.length)}`;
     for (const tier of limits.TIERS) {
         const lines = shown.map((t) => {
             const about = tier.descriptionChars > 0 ? firstLine(t.description, tier.descriptionChars) : null;
@@ -112,10 +136,12 @@ export function formatToolListing(server: string, tools: readonly ListedTool[], 
 
 /** PURE: 한 도구의 전체 스키마·설명 — 넘치면 설명부터 줄인다(스키마를 먼저 실어 뒤가 잘려도 인자는 남는다) */
 export function formatToolDetail(server: string, t: ListedTool, limits: Limits = MCP_TOOL_LISTING): string {
-    const head = `${P.full(server)}\n`;
-    const render = (description: string): string => head + JSON.stringify({ tool: t.tool, inputSchema: t.inputSchema, description }, null, 2);
+    const toJson = (description: string): string => JSON.stringify({ tool: t.tool, inputSchema: t.inputSchema, description }, null, 2);
     const description = aboutOf(t);
-    const whole = render(description);
+    const json = toJson(description);
+    const head = `${shellArgNotice([t], json.length)}${P.full(server)}\n`;
+    const render = (about: string): string => head + toJson(about);
+    const whole = head + json;
     if (whole.length <= limits.MAX_CHARS) return whole;
     const room = limits.MAX_CHARS - render('').length;
     // 이스케이프(줄바꿈·따옴표)로 늘어나는 만큼은 반씩 줄여 맞춘다

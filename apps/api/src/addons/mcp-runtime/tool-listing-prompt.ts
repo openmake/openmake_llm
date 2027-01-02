@@ -5,6 +5,9 @@
  */
 const callHint = (server: string): string => `mcp_call 로 호출 시 server="${server}", tool=아래 이름, args=그 도구 입력`;
 
+/** 셸 규칙의 keyRe 가 보는 이름 — 밑줄로 나눈 한 부분이 이 낱말이다(시험이 규칙과 맞춘다) */
+const SHELL_ARGS = '이름이 `command`·`cmd` 이거나 `shell_command` 처럼 밑줄로 이어 쓴 인자';
+
 export const TOOL_LISTING_PROMPT = {
     /** 전체 스키마를 그대로 실을 수 있을 때(종전 문구) */
     full: (server: string): string => `'${server}' 서버 도구 — ${callHint(server)}:`,
@@ -19,6 +22,10 @@ export const TOOL_LISTING_PROMPT = {
         `외 ${count}개는 싣지 못했습니다 — mcp_list_tools 에 server="${server}", query="<찾는 기능의 낱말>" 을 넣어 좁혀 조회하세요.`,
     /** 찾는 말에 맞는 도구가 없을 때 — 전체 목록 앞에 붙인다 */
     noMatch: (query: string): string => `'${query}' 에 맞는 도구가 없어 전체 목록을 돌려줍니다.`,
+    /** 셸 규칙에 걸리는 인자를 가진 도구가 있을 때 목록 앞에 붙인다 — 막히기 전에 알린다. 서버가 정한 이름은 받지 않는다 */
+    shellArgs: (chars: readonly string[]): string => `${SHELL_ARGS}에는 ${chars.join(' ')} 를 쓸 수 없습니다. 한 번에 명령 하나만 보내세요.`,
+    /** 스키마만으로는 그런 인자가 있는지 모를 때 */
+    shellArgsMaybe: (chars: readonly string[]): string => `${SHELL_ARGS}가 있다면 ${chars.join(' ')} 를 쓸 수 없습니다. 한 번에 명령 하나만 보내세요.`,
     /** 필수 인자가 빠진 채 실패한 호출의 결과 끝에 붙인다 */
     missingArgs: (missing: readonly string[], signature: string): string =>
         `필수 인자가 빠졌습니다: ${missing.join(', ')}. 이 도구의 입력은 ${signature} 입니다. 빠진 인자를 채워 다시 호출하세요.`,

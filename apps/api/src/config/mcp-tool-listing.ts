@@ -33,6 +33,9 @@ export const MCP_TOOL_LISTING = {
         { args: 'required', descriptionChars: 40 },
         { args: 'required', descriptionChars: 0 },
     ] as readonly ToolLineTier[],
+    /** 막는 글자 안내를 붙일지 보며 목록 하나에서 훑는 양 — 스키마 자리 수와, 속성 이름·참조의 글자 수(JSON 이 이보다 길면 훑지 않는다). 넘으면 모르는 것으로 본다 */
+    SCHEMA_SCAN_MAX_SPOTS: 20_000,
+    SCHEMA_SCAN_MAX_CHARS: 400_000,
     /** 필수 인자 안내를 붙이는 실패 분류(tool-error-classifier) — 인자 오류와, 까닭을 밝히지 않은 실패 */
     ARG_HINT_CATEGORIES: ['invalid_args', 'execution'] as readonly string[],
 } as const;
