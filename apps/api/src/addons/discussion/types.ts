@@ -134,6 +134,8 @@ export interface DiscussionConfig {
     /** 🆕 Deep Thinking 모드 활성화 */
     enableDeepThinking?: boolean;
     userLanguage?: string;
+    /** 중단되면 남은 라운드·재시도·정리로 넘어가지 않고 그 까닭으로 reject 한다 */
+    signal?: AbortSignal;
     
     // ========================================
     // 🆕 컨텍스트 엔지니어링 필드

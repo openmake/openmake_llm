@@ -358,6 +358,7 @@ export class DiscussionStrategy implements ChatStrategy<DiscussionStrategyContex
             generateResponse,
             {
                 maxAgents: DISCUSSION_CONCURRENCY.MAX_PARALLEL_AGENTS,
+                ...(context.abortSignal && { signal: context.abortSignal }),
                 enableCrossReview: true,
                 enableFactCheck: DISCUSSION_FACTCHECK.ENABLED,
                 enableDeepThinking: true,
