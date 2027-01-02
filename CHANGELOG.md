@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.243.0](https://github.com/openmake/openmake_llm/compare/v1.242.2...v1.243.0) (2027-01-02)
+
+
+### ✨ 기능
+
+* **quota:** 사용자 토큰 한도는 기본으로 두지 않고 관리자가 켠다 ([e66eeef](https://github.com/openmake/openmake_llm/commit/e66eeef73ee4b23c48d7ee64142510001ee29dc2))
+
+
+### 🐛 버그 수정
+
+* **v1:** 도구 대화의 질문 저장을 저장된 행으로 판단하고 생성 설정의 형식을 확인한다 ([d48aa44](https://github.com/openmake/openmake_llm/commit/d48aa4445bce93d25a0f141be2201f192aaae4a2))
+* **v1:** 도구가 든 채팅 완성 요청은 기본 모드에서도 대화를 온전히 모델에 넘긴다 ([f32d44a](https://github.com/openmake/openmake_llm/commit/f32d44a98f760aab6fe09b3d072a96f50935b8ae))
+* **v1:** 서버가 내준 도구 호출에 답한 요청만 질문 저장을 건너뛴다 ([981ce1c](https://github.com/openmake/openmake_llm/commit/981ce1c798b035be28882947af7bc2d5a235344a))
+* **v1:** 호출이 같은 답이 한꺼번에 와도 답마다 한 행을 남긴다 ([ef3d193](https://github.com/openmake/openmake_llm/commit/ef3d193682440d9c50526e561110560324c40dc3))
+
 ## [1.242.2](https://github.com/openmake/openmake_llm/compare/v1.242.1...v1.242.2) (2027-01-01)
 
 
