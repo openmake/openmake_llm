@@ -47,6 +47,7 @@ import { isControlEnvKey } from '../data/mcp-catalog-input';
 import { McpOAuthRepository } from '../data/mcp-oauth-repository';
 import { canViewServer, canDeleteServer, canStartStopServer, canUpdateServerEnv } from './mcp-visibility';
 import { connectGlobalServer } from './mcp-global-connect';
+import { answerConnect, connectionBody, startingOf } from './mcp-connect-progress';
 import { assertNetworkPermitted } from '../server-network';
 import { renameMcpServer } from './mcp-server-rename';
 import { getAuditService } from '../../../services/AuditService';
@@ -157,9 +158,12 @@ export const mcpRouter = Router();
               if (client) userStatus = client.getStatus();
           }
           const effective = userStatus || regStatus;
+          const starting = startingOf(server, effective);
           // 살아있는 client 의 에러가 우선. 없을 때만 영속된 마지막 실패로 폴백한다
           // (연결된 서버에는 낡은 실패를 붙이지 않는다 — repo 쪽에서 이미 제외).
-          const live = effective?.error ? classifyConnectError(new Error(effective.error), { remote: server.transport_type !== 'stdio' }) : null;
+          // 시작 중인 전역 서버는 새 client 로 바뀌어 직전 실패를 registry 가 들고 있다.
+          const liveError = effective?.error ?? starting?.previousError;
+          const live = liveError ? classifyConnectError(new Error(liveError), { remote: server.transport_type !== 'stdio' }) : null;
           // 지금 연결돼 있으면 영속된 옛 오류(instances 이력)는 싣지 않는다 — 부팅 시 붙는 전역
           // 서버는 새 instance 행을 만들지 않아, 며칠 전 crashed 행이 "연결됨" 옆에 계속 보였다
           // (2026-08-27 점검: noapi-google-search 08-25 소유자 불일치 문구 잔존).
@@ -168,7 +172,9 @@ export const mcpRouter = Router();
           const failure = live ?? stored;
           return {
               ...server,
-              connectionStatus: effective?.status || 'disconnected',
+              connectionStatus: starting ? 'connecting' : effective?.status || 'disconnected',
+              /** 시작 중이면 단계와 시작 시각 — connectionError 는 직전 실패다 */
+              connecting: starting ? { phase: starting.phase, startedAt: starting.startedAt } : null,
               toolCount: effective?.toolCount || 0,
               lastPing: effective?.lastPing || null,
               connectionError: failure?.message ?? null,
@@ -444,18 +450,12 @@ export const mcpRouter = Router();
               return;
           }
           const ownerId = String(target.user_id ?? userId);
-          const client = await supervisor.spawnUserServer(ownerId, id);
-          res.json(success({ status: client.getStatus() }));
+          await answerConnect(res, target, supervisor.spawnUserServer(ownerId, id).then((client) => client.getStatus()));
           return;
       }
 
       // 전역 서버 — /start 와 공유하는 registry 연결(복호화 포함). mcp-global-connect.ts 참고.
-      const status = await connectGlobalServer(id);
-      if (status === null) {
-          res.status(404).json(notFound('서버'));
-          return;
-      }
-      res.json(success({ status }));
+      await answerConnect(res, target, connectGlobalServer(id));
   }));
 
   // 서버 수동 연결 해제 (POST) — 소유자 + admin
@@ -525,11 +525,6 @@ export const mcpRouter = Router();
       const extFields = await serverExtensionLookup(new McpNegotiationRepository(getUnifiedDatabase().getPool()), [id]); // MCP-5
       res.json(success({
           ...extFields(id),
-          status: effective ?? {
-              serverId: id,
-              serverName: server.name,
-              status: 'disconnected',
-              toolCount: 0,
-          },
+          ...connectionBody(server, effective),
       }));
   }));

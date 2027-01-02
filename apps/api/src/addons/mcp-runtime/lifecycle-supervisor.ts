@@ -27,6 +27,7 @@ import { MCP_SANDBOX_EGRESS_REQUIRED_CODE, MCP_SANDBOX_REQUIRED_CODE } from './s
 import { McpServerDisabledError } from './server-disabled.error';
 import { isMcpShutdownStarted, MCP_SHUTDOWN_STOP_NOTE } from './shutdown-state';
 import { InstallFinisher, raisesInstallMemory } from './install-recovery';
+import type { ServerStarting } from './server-starting';
 import { MCP_RUNNER_CACHE_REPAIRED_NOTE, repairBrokenRunnerCache, type FailedStart, type RunnerCacheRepairOutcome } from './runner-cache-repair';
 import { recordSecurityAudit } from '../../runtime-ports/audit-port';
 import { USER_POOL_IDLE_TTL_MS } from '../../config/timeouts';
@@ -89,6 +90,8 @@ interface LifecycleSupervisor {
     getUserClient(userId: string, serverId: string): ExternalMCPClient | undefined;
     restoreOnBoot(): Promise<void>;
     shutdownAll(): Promise<void>;
+    /** 시작 중이면 언제부터·어느 단계인지 */
+    getStarting(userId: string, serverId: string): ServerStarting | undefined;
 }
 
 type ServerWithLifecycle = UserMcpServerRow & { lifecycle?: McpLifecycle };
@@ -99,6 +102,7 @@ interface Spawn {
     serverId: string;
     run: { stopped: boolean; client: ExternalMCPClient | null; cancelWait?: () => void };
     done: Promise<ExternalMCPClient>;
+    startedAt: string;
 }
 
 async function closeQuietly(client: ExternalMCPClient | null): Promise<void> {
@@ -373,8 +377,16 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         const before = pending?.done.catch(() => undefined) ?? Promise.resolve();
         const done = before.then(() => this.doSpawn(userId, serverId, run))
             .finally(() => { if (this.inFlightSpawns.get(key)?.run === run) this.inFlightSpawns.delete(key); });
-        this.inFlightSpawns.set(key, { userId, serverId, run, done });
+        this.inFlightSpawns.set(key, { userId, serverId, run, done, startedAt: new Date().toISOString() });
         return done;
+    }
+
+    /** 멈추는 중인 시작은 시작 중으로 보지 않는다 */
+    getStarting(userId: string, serverId: string): ServerStarting | undefined {
+        const spawn = this.inFlightSpawns.get(`${userId}:${serverId}`);
+        if (!spawn || spawn.run.stopped) return undefined;
+        const phase = spawn.run.cancelWait ? 'waiting_install' : this.installs.isInstalling(serverId) ? 'installing' : 'starting';
+        return { phase, startedAt: spawn.startedAt };
     }
 
     private async doSpawn(userId: string, serverId: string, run: Spawn['run']): Promise<ExternalMCPClient> {

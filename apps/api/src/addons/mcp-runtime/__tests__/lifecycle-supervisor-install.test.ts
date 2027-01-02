@@ -333,3 +333,31 @@ describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', 
         expect([t.userPool.has('u-1', 'a'), t.log.includes('닫음 a')]).toEqual([false, true]);
     });
 });
+
+describe('시작 중이라는 상태', () => {
+    const phase = (t: ReturnType<typeof setup>, id: string, userId = 'u-1') => t.sv.getStarting(userId, id)?.phase;
+
+    it('처음 시작 → 설치 → 차례를 기다리는 서버를 구별하고, 끝나면 없어진다', async () => {
+        const t = setup({ a: ['hang'], b: [broken, 'hang'], c: [broken, 'ok', 'ok'] });
+        expect(phase(t, 'a')).toBeUndefined();
+        const before = Date.now();
+        const a = spawn(t, 'a');
+        await until(() => phase(t, 'a') === 'starting');
+        expect(Date.parse(String(t.sv.getStarting('u-1', 'a')?.startedAt))).toBeGreaterThanOrEqual(before);
+        expect(phase(t, 'a', 'u-2')).toBeUndefined();
+        const b = spawn(t, 'b');
+        await until(() => t.log.includes('띄움 b(설치)'));
+        const c = spawn(t, 'c');
+        await until(() => t.log.includes('치움 c'));
+        await until(() => phase(t, 'c') === 'waiting_install');
+        expect([phase(t, 'a'), phase(t, 'b')]).toEqual(['starting', 'installing']);
+
+        // 멈추는 중인 시작은 시작 중이 아니다
+        const stopped = t.sv.killUserServer('u-1', 'b');
+        expect(phase(t, 'b')).toBeUndefined();
+        await Promise.all([stopped, b, c]);
+        expect(phase(t, 'c')).toBeUndefined();
+        await t.sv.killUserServer('u-1', 'a');
+        await a;
+    });
+});

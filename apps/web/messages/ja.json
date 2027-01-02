@@ -1781,7 +1781,8 @@
     "status": {
       "connected": "接続済み",
       "degraded": "遅延",
-      "disconnected": "切断"
+      "disconnected": "切断",
+      "connecting": "接続中"
     },
     "disconnect": "切断",
     "reconnect": "再接続",
@@ -1885,7 +1886,14 @@
         "unknown": "このサーバーは OpenMake が認識しない MCP 拡張を宣言しています。サーバーの基本ツールはそのまま使えます。"
       }
     },
-    "dismissNotice": "閉じる"
+    "dismissNotice": "閉じる",
+    "startPhase": {
+      "waiting_install": "インストールの順番を待っています。数分かかることがあります。",
+      "installing": "インストール中です。数分かかることがあります。"
+    },
+    "previousFailure": "前回の失敗:",
+    "connectFailed": "接続できませんでした",
+    "connectInterrupted": "接続リクエストの応答を受け取れませんでした。現在の状態を読み込み直しました。"
   },
   "mcpCatalog": {
     "pageTitle": "MCPカタログ",

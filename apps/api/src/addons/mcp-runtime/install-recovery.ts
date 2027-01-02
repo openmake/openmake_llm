@@ -80,6 +80,11 @@ export class InstallFinisher {
         }
     }
 
+    /** 이 서버를 지금 설치하는 중인가 */
+    isInstalling(serverId: string): boolean {
+        return [...this.launched.values()].some((entry) => entry.active && entry.serverId === serverId);
+    }
+
     /** 앱 종료 — 더 기다리지 않고 남은 것을 한 번 없애 본다. 그래도 남으면 다음 부팅의 고아 정리(sandbox-bootstrap)가 거둔다 */
     async close(): Promise<void> {
         this.closed = true;

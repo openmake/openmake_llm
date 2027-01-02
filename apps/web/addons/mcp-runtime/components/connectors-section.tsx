@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Server, Loader2, X, KeyRound, Pencil, Trash2, AlertTriangle, PowerOff, LogIn, LogOut, Zap, ZapOff } from "lucide-react";
 import {
@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/primitives";
 import { RetryButton } from "@/components/ui/retry-button";
 import type { ApiSuccess as ApiEnvelope } from "@openmake/shared-types";
-import { ApiClient } from "@/lib/api-client";
+import { ApiClient, ApiError } from "@/lib/api-client";
 import { DeclaredExtensionBadges, ModelExposureBadge, ServerPermissionBadge, TransportNoticeBadge, parseExposure, type ModelExposureView } from "./server-status-badges";
 import { parseDeclaredExtensions, type DeclaredExtensionView } from "../declared-extensions";
 import { parseTransportNotice, type TransportNoticeView } from "../transport-notice";
@@ -31,6 +31,7 @@ import { McpInstancesPanel } from "@/addons/mcp-runtime/components/mcp-instances
 import { useAppStore } from "@/lib/store";
 import { notify } from "@/lib/toast";
 import { useErrorText } from "@/lib/error-text";
+import { usePollWhile } from "@/lib/use-poll-while";
 
 /**
  * MCP 서버(커넥터) 관리 — 구 /mcp-servers 페이지 본문을 설정 '커넥터' 탭으로 흡수한 것
@@ -39,7 +40,9 @@ import { useErrorText } from "@/lib/error-text";
 
 /* ── 타입 ────────────────────────────────────────────────── */
 type Transport = "stdio" | "SSE" | "HTTP";
-type ConnStatus = "connected" | "degraded" | "disconnected";
+type ConnStatus = "connected" | "connecting" | "degraded" | "disconnected";
+/** 시작 단계 — 설치 단계는 몇 분 걸릴 수 있어 따로 말한다 */
+type StartPhase = "starting" | "waiting_install" | "installing";
 
 interface McpServer {
   id: string;
@@ -55,6 +58,7 @@ interface McpServer {
   transport: Transport;
   toolCount: number;
   status: ConnStatus;
+  startPhase: StartPhase;
   /** 사용 여부 — false 면 목록에 남되 "사용 안 함"으로 표시된다(삭제와 달리 되돌릴 수 있다) */
   enabled: boolean;
   /** 자동 연결 — true 면 로그인/채팅 시작/재시작 복구 때 서버가 알아서 띄운다. false 는 손으로 [연결] */
@@ -87,6 +91,8 @@ interface ApiMcpServer {
   name: string;
   transport_type: "stdio" | "sse" | "streamable-http";
   connectionStatus?: string;
+  /** 시작 중이면 그 단계 (apps/api addons/mcp-runtime/server-starting.ts) */
+  connecting?: { phase: StartPhase; startedAt: string } | null;
   toolCount?: number;
   lastPing?: string | null;
   /** 연결 실패 원인 — 그전엔 백엔드가 내려줘도 프론트가 버려서 화면에 원인이 없었다 */
@@ -131,7 +137,7 @@ const TRANSPORT_MAP: Record<ApiMcpServer["transport_type"], Transport> = {
 };
 
 function mapStatus(s?: string): ConnStatus {
-  if (s === "connected") return "connected";
+  if (s === "connected" || s === "connecting") return s;
   if (s === "degraded") return "degraded";
   return "disconnected";
 }
@@ -152,6 +158,10 @@ function relativeTime(iso: string | null | undefined, t: Translator): string {
 /** [로그인] 을 함께 보이는 원인 — 콜백 주소 거절은 상대가 허용한 뒤 다시 눌러 볼 수 있어야 한다 */
 const SIGN_IN_CODES: ReadonlySet<string> = new Set(["auth_required", "redirect_uri_not_allowed"]);
 
+/** 연결 요청에 이 서버가 답한 오류인가 — 아니면(끊김, 중간 프록시의 오류) 시작은 이어지고 있을 수 있다 */
+const isConnectAnswer = (e: unknown): boolean =>
+  e instanceof ApiError && (e.body as { success?: unknown } | null | undefined)?.success === false;
+
 function mapServer(s: ApiMcpServer, t: Translator): McpServer {
   return {
     id: s.id,
@@ -163,6 +173,7 @@ function mapServer(s: ApiMcpServer, t: Translator): McpServer {
     transport: TRANSPORT_MAP[s.transport_type] ?? "stdio",
     toolCount: s.toolCount ?? 0,
     status: mapStatus(s.connectionStatus),
+    startPhase: s.connecting?.phase ?? "starting",
     enabled: s.enabled !== false,
     autoSpawn: s.auto_spawn === true,
     isGlobal: s.visibility === "global",
@@ -469,9 +480,10 @@ function EnvEditModal({
 
 const STATUS_META: Record<
   ConnStatus,
-  { labelKey: string; tone: "success" | "warn" | "danger" }
+  { labelKey: string; tone: "success" | "accent" | "warn" | "danger" }
 > = {
   connected: { labelKey: "status.connected", tone: "success" },
+  connecting: { labelKey: "status.connecting", tone: "accent" },
   degraded: { labelKey: "status.degraded", tone: "warn" },
   disconnected: { labelKey: "status.disconnected", tone: "danger" },
 };
@@ -493,6 +505,7 @@ export function ConnectorsSection({
   const t = useTranslations("mcpServers");
   const errorText = useErrorText();
   const reasons = useTranslations("install.connection.reason");
+  const progressText = useTranslations("install.connection");
   const failureText = useFailureText();
   const workspaceText = useTranslations("extensionWorkspace");
   const [tab, setTab] = useState<TabId>("servers");
@@ -535,12 +548,12 @@ export function ConnectorsSection({
    * 서버 하나에 하는 동작 — 끝나면 실패해도 목록을 다시 읽는다. 연결 여부·도구 수·실패 원인을
    * 화면이 짐작하지 않고 서버가 아는 것을 보인다.
    */
-  async function act(id: string, run: () => Promise<unknown>, onError?: (error: string) => void) {
+  async function act(id: string, run: () => Promise<unknown>, onError?: (error: string, e: unknown) => void) {
     setActionLoading((prev) => ({ ...prev, [id]: true }));
     try {
       await run();
     } catch (e) {
-      onError?.(errorText(e, ""));
+      onError?.(errorText(e, ""), e);
     }
     await loadServers();
     setActionLoading((prev) => ({ ...prev, [id]: false }));
@@ -549,7 +562,12 @@ export function ConnectorsSection({
   const connect = (id: string) => ApiClient.post(`/api/mcp/servers/${id}/connect`, {});
   const toggleFailed = (error: string) => notify({ tone: "error", message: t("toggleFailed"), detail: error });
 
-  const handleConnect = (id: string) => act(id, () => connect(id));
+  /** 응답을 받지 못한 요청은 실패로 단정하지 않는다 — 시작은 이어지므로 다시 읽은 목록이 실제 상태를 보인다 */
+  const handleConnect = (id: string) =>
+    act(id, () => connect(id), (error, e) =>
+      notify(isConnectAnswer(e)
+        ? { tone: "error", message: t("connectFailed"), detail: error }
+        : { tone: "info", message: t("connectInterrupted") }));
 
   const handleDisconnect = (id: string) => act(id, () => ApiClient.post(`/api/mcp/servers/${id}/disconnect`, {}));
 
@@ -595,19 +613,29 @@ export function ConnectorsSection({
 
   /** 이름 변경·삭제 등 목록을 다시 읽어야 하는 동작을 위한 재조회.
    *  실패해도 화면을 비우지 않는다 — 목업 폴백은 두지 않는다(PR #634 이후 금지 패턴). */
+  const lastRead = useRef(0);
+  async function readServers() {
+    const turn = ++lastRead.current;
+    const res = await ApiClient.get<ApiEnvelope<{ servers: ApiMcpServer[] }>>("/api/mcp/servers");
+    // 늦게 온 앞의 답이 새 상태를 덮지 않게 한다
+    if (turn === lastRead.current) setServers((res?.data?.servers ?? []).map((s) => mapServer(s, t)));
+  }
+
   async function loadServers() {
     setLoadFailed(false);
     try {
-      const res = await ApiClient.get<ApiEnvelope<{ servers: ApiMcpServer[] }>>(
-        "/api/mcp/servers",
-      );
-      setServers((res?.data?.servers ?? []).map((s) => mapServer(s, t)));
+      await readServers();
     } catch {
       setLoadFailed(true);
     } finally {
       setLoading(false);
     }
   }
+
+  // 시작 중인 서버가 있으면 끝날 때까지 목록을 다시 읽는다. 새로 고쳐도 서버가 알려 주므로 이어진다.
+  // 누른 요청은 시작을 한동안 기다렸다 답하므로 그 답을 기다리는 동안에도 읽는다
+  const waiting = Object.values(actionLoading).some(Boolean);
+  const polling = usePollWhile(waiting || servers.some((s) => s.status === "connecting"), readServers);
 
   useEffect(() => {
     let cancelled = false;
@@ -787,6 +815,16 @@ export function ConnectorsSection({
                             {s.extensionId && <ServerPermissionBadge permissionState={extPermissions[s.extensionId]} />}
                           </div>
                         )}
+                        {s.enabled && s.status === "connecting" && (polling.stalled ? (
+                          <div className="mt-1 text-xs text-muted">
+                            {progressText("stalled")}{" "}
+                            <button type="button" onClick={polling.resume} className="font-medium text-accent hover:underline">
+                              {progressText("checkAgain")}
+                            </button>
+                          </div>
+                        ) : s.startPhase !== "starting" && (
+                          <div className="mt-1 text-xs text-muted">{t(`startPhase.${s.startPhase}`)}</div>
+                        ))}
                         {/* 실패 원인 — 없으면 아무것도 그리지 않는다(정상 서버에 잡음 금지) */}
                         {s.enabled && s.errorCode && (
                           <div
@@ -795,6 +833,7 @@ export function ConnectorsSection({
                           >
                             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
                             <span>
+                              {s.status === "connecting" && `${t("previousFailure")} `}
                               {reasons(s.errorCode)}
                               {/* 터치 기기는 hover 가 없다 — 원인을 본문에 보인다. 로그인 안내는 문구로 충분 */}
                               {s.errorDetail && s.errorCode !== "auth_required" && (
@@ -918,10 +957,10 @@ export function ConnectorsSection({
                           ) : (
                             <Button
                               size="sm"
-                              disabled={isActing}
+                              disabled={isActing || s.status === "connecting"}
                               onClick={() => handleConnect(s.id)}
                             >
-                              {isActing && <Loader2 className="h-3 w-3 animate-spin" />}
+                              {(isActing || s.status === "connecting") && <Loader2 className="h-3 w-3 animate-spin" />}
                               {t("connect")}
                             </Button>
                           )}

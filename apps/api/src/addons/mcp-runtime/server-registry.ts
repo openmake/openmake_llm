@@ -28,6 +28,7 @@ import type { MCPServerRow, McpServerRowSource } from './data/mcp-server-reposit
 import { decryptToken } from '../../utils/token-crypto';
 import { MCP_GLOBAL_RECONNECT } from '../../config/timeouts';
 import { isMcpShutdownStarted } from './shutdown-state';
+import type { ServerStarting } from './server-starting';
 import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('MCPRegistry');
@@ -99,6 +100,8 @@ function rowToConfig(row: MCPServerRow): MCPServerConfig {
 export class MCPServerRegistry {
     /** 활성 연결 맵: serverId → ExternalMCPClient */
     private connections: Map<string, ExternalMCPClient> = new Map();
+    /** 시작하는 중인 연결 — 두 번째 요청이 함께 기다린다 */
+    private readonly starts = new Map<string, { done: Promise<void>; startedAt: string; previousError?: string }>();
     /** 도구 라우터 참조 (도구 등록/해제용) */
     private toolRouter: ToolRouter;
     /** 예약된 재연결 타이머: serverId → timer */
@@ -177,6 +180,7 @@ export class MCPServerRegistry {
      * 서버에 연결하고 도구를 ToolRouter에 등록
      *
      * 기존 연결이 있으면 먼저 해제한 후, 새로운 ExternalMCPClient를 생성합니다.
+     * 이미 시작하는 중이면 새로 띄우지 않고 그 시작을 함께 기다립니다.
      * 연결 성공 시 검색된 도구를 ToolRouter에 자동 등록합니다.
      *
      * @param serverId - 서버 고유 ID
@@ -184,12 +188,28 @@ export class MCPServerRegistry {
      * @throws {Error} 연결 실패 시
      */
     async connectServer(serverId: string, config: MCPServerConfig): Promise<void> {
+        const starting = this.starts.get(serverId);
+        if (starting) return starting.done;
         this.cancelReconnect(serverId);
         await this.openConnection(serverId, config);
     }
 
     /** connectServer 본체 — 재연결은 시도 횟수를 유지하려고 이 경로로 직접 들어온다 */
-    private async openConnection(serverId: string, config: MCPServerConfig): Promise<void> {
+    private openConnection(serverId: string, config: MCPServerConfig): Promise<void> {
+        const previousError = this.connections.get(serverId)?.getStatus?.().error;
+        const done = this.startConnection(serverId, config)
+            .finally(() => { if (this.starts.get(serverId)?.done === done) this.starts.delete(serverId); });
+        this.starts.set(serverId, { done, startedAt: new Date().toISOString(), ...(previousError && { previousError }) });
+        return done;
+    }
+
+    /** 시작 중이면 언제부터인지와, 이번 시작 직전의 실패. 전역 서버는 상한을 올리는 설치를 하지 않아 단계가 하나다 */
+    getStarting(serverId: string): (ServerStarting & { previousError?: string }) | undefined {
+        const start = this.starts.get(serverId);
+        return start && { phase: 'starting', startedAt: start.startedAt, ...(start.previousError && { previousError: start.previousError }) };
+    }
+
+    private async startConnection(serverId: string, config: MCPServerConfig): Promise<void> {
         // 기존 연결이 있으면 먼저 해제 (재연결 예약·횟수는 건드리지 않는다)
         await this.closeConnection(serverId);
 
@@ -221,6 +241,11 @@ export class MCPServerRegistry {
         });
 
         await client.connect();
+        if (this.connections.get(serverId) !== client) {
+            // 시작하는 동안 해제됐다 — 도구를 올리지 않는다
+            await client.disconnect();
+            throw new Error(`서버 시작을 멈췄습니다: ${serverId}`);
+        }
         connectedAt = Date.now();
 
         // 연결 성공 시 도구를 ToolRouter에 등록
@@ -242,6 +267,7 @@ export class MCPServerRegistry {
      */
     async disconnectServer(serverId: string): Promise<void> {
         this.cancelReconnect(serverId);
+        this.starts.delete(serverId); // 멈추는 시작은 함께 쓰지 않는다
         await this.closeConnection(serverId);
     }
 

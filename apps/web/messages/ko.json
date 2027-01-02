@@ -1781,7 +1781,8 @@
     "status": {
       "connected": "연결됨",
       "degraded": "지연",
-      "disconnected": "연결 끊김"
+      "disconnected": "연결 끊김",
+      "connecting": "연결 중"
     },
     "disconnect": "연결해제",
     "reconnect": "재연결",
@@ -1885,7 +1886,14 @@
         "unknown": "이 서버가 OpenMake 가 모르는 MCP 확장을 선언했어요. 서버의 기본 도구는 그대로 쓸 수 있어요."
       }
     },
-    "dismissNotice": "닫기"
+    "dismissNotice": "닫기",
+    "startPhase": {
+      "waiting_install": "설치 차례를 기다리는 중이에요. 몇 분 걸릴 수 있어요.",
+      "installing": "설치하는 중이에요. 몇 분 걸릴 수 있어요."
+    },
+    "previousFailure": "지난번 실패:",
+    "connectFailed": "연결하지 못했어요",
+    "connectInterrupted": "연결 요청의 답을 받지 못했어요. 지금 상태를 다시 읽었어요."
   },
   "mcpCatalog": {
     "pageTitle": "MCP 카탈로그",

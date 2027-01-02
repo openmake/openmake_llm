@@ -6,7 +6,7 @@ jest.mock('../../../auth', () => ({
     requireAdmin: (_req: unknown, _res: unknown, next: () => void) => next(),
     optionalAuth: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
-jest.mock('../index', () => ({ getUnifiedMCPClient: () => ({ getServerRegistry: () => ({ getServerStatus: () => undefined }) }) }));
+jest.mock('../index', () => ({ getUnifiedMCPClient: () => ({ getServerRegistry: () => ({ getServerStatus: () => undefined, getStarting: () => undefined }) }) }));
 jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getPool: () => ({}) }) }));
 jest.mock('../data/mcp-catalog-repository', () => ({
     McpCatalogRepository: jest.fn().mockImplementation(() => ({

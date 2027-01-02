@@ -371,7 +371,7 @@ export class McpCatalogRepository {
         const r = await this.pool.query<{ mcp_server_id: string; status: string; last_error: string | null; started_at: string }>(
             `SELECT DISTINCT ON (mcp_server_id) mcp_server_id, status, last_error, started_at::text
                FROM mcp_server_instances
-              WHERE user_id = $1 AND mcp_server_id = ANY($2::text[])
+              WHERE user_id = $1 AND mcp_server_id = ANY($2::text[]) AND status <> 'starting'
               ORDER BY mcp_server_id, started_at DESC`,
             [userId, serverIds],
         );
