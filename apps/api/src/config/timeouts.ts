@@ -62,7 +62,7 @@ export const LLM_TIMEOUTS = {
      * fast-fail 이 걸리는 첫 시도는 그것이 대신하고, 다른 모델로 다시 부른 시도와 fast-fail 을 끈 구성에 쓴다. env override: LLM_STREAM_FIRST_CHUNK_TIMEOUT_MS
      */
     STREAM_FIRST_CHUNK_TIMEOUT_MS: readNonNegativeMs(process.env.LLM_STREAM_FIRST_CHUNK_TIMEOUT_MS, 120000),
-    /** 흘려 받는 모델 호출이 이보다 오래 이어지면 받은 양을 이 간격으로 기록한다 (ms) */
+    /** 흘려 받는 모델 호출의 중간 기록 간격 (ms) — 이만큼 지난 뒤 처음 온 조각에서 받은 양을 적는다 */
     STREAM_REPORT_INTERVAL_MS: 2 * 60 * 1000,
     /**
      * 내부 모델 스트리밍 채팅: 첫 청크 뒤 청크 사이 유휴 상한 (ms). 0 = 끔. 에이전트 작업의 TURN_STREAM_IDLE_MS 와 같은 값이다 —

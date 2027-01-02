@@ -29,6 +29,17 @@ const { handleChatMessage } = require('../ws-chat-handler') as { handleChatMessa
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 type Event = Record<string, unknown>;
 
+// 심박 한 번을 시험이 돌린다
+const beats: Array<() => void> = [];
+const realSetInterval = global.setInterval;
+beforeAll(() => {
+    jest.spyOn(global, 'setInterval').mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => {
+        if (ms === 30_000) beats.push(fn);
+        return realSetInterval(fn, ms, ...rest);
+    }) as typeof setInterval);
+});
+const beat = (): void => beats.at(-1)!();
+
 describe('접속 토큰 만료 (실제 소켓)', () => {
     let wss: WebSocketServer;
     let handler: InstanceType<typeof WebSocketHandler>;
@@ -54,15 +65,16 @@ describe('접속 토큰 만료 (실제 소켓)', () => {
 
 
     const expiresIn = (ms?: number): void => { authResult = { userId: 'u-exp', userRole: 'user', authMethod: 'cookie', ...(ms !== undefined && { tokenExpiresAtMs: Date.now() + ms }) }; };
-    async function open(): Promise<{ client: WebSocket; received: Event[]; closed: () => number | null }> {
+    async function open(): Promise<{ client: WebSocket; received: Event[]; closed: () => number | null; reason: () => string }> {
         const client = new WebSocket(`ws://127.0.0.1:${port}/`);
         clients.push(client);
         const received: Event[] = [];
         let code: number | null = null;
+        let reason = '';
         client.on('message', (d) => received.push(JSON.parse(d.toString()) as Event));
-        client.once('close', (c) => { code = c; });
+        client.once('close', (c, r) => { code = c; reason = r.toString(); });
         await until(() => received.some((m) => m.type === 'build_id'));
-        return { client, received, closed: () => code };
+        return { client, received, closed: () => code, reason: () => reason };
     }
     async function until(cond: () => boolean): Promise<void> {
         for (let i = 0; i < 200 && !cond(); i++) await wait(10);
@@ -102,6 +114,23 @@ describe('접속 토큰 만료 (실제 소켓)', () => {
         await until(() => second.received.some((m) => m.token === '뒷부분'));
         await wait(450); // 이어받았으므로 유예가 지나도 끊기지 않는다
         expect(turn.signal.aborted).toBe(false);
+        turn.finish();
+    });
+
+    it('메시지를 보내지 않는 연결도 심박이 만료 전에 알리고, 만료되면 같은 길로 닫는다', async () => {
+        const turn = generating();
+        expiresIn(400);
+        const c = await open();
+        c.client.send(JSON.stringify({ type: 'chat', message: 'q' }));
+        await until(() => c.received.some((m) => m.type === 'token'));
+        c.received.length = 0;
+        (handler as unknown as { clients: Set<{ _lastExpiryWarningAtMs?: number }> }).clients.forEach((w) => { w._lastExpiryWarningAtMs = 0; });
+        beat();
+        await until(() => c.received.some((m) => m.type === 'token_warning'));
+        await wait(400);
+        beat();
+        await until(() => c.closed() !== null);
+        expect([c.closed(), c.reason(), errors(c.received), turn.signal.aborted]).toEqual([1008, 'token_expired', [], false]);
         turn.finish();
     });
 

@@ -15,5 +15,5 @@ it('답을 멈추고 저장을 기다린 뒤 연결을 닫는다', async () => {
     abort.signal.addEventListener('abort', () => { setTimeout(() => { order.push('저장'); registry.close(entry); }, 40); });
     const self = { wsHandler: { stopHeartbeat: () => order.push('점검 멈춤') }, cluster: { stop: () => order.push('클러스터') }, server: {}, wss: {} };
     await DashboardServer.prototype.stop.call(self as unknown as DashboardServer);
-    expect(order).toEqual(['점검 멈춤', '저장', '연결 닫기', '클러스터']);
+    expect(order).toEqual(['저장', '연결 닫기', '점검 멈춤', '클러스터']); // 계정 폐기 구독은 점검과 함께 마지막에 푼다
 });

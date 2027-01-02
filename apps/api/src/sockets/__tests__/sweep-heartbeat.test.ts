@@ -37,13 +37,10 @@ describe('sweepHeartbeat', () => {
         expect(dead[0]!.reason).toBe('token_expired');
     });
 
-    it('토큰 만료라도 진행 중 생성이 있으면 이번 스윕은 유예하고 ping 을 보낸다', () => {
-        // 2026-08-13 실사례 — 생성 88초 진행 중 토큰 만료로 종료돼 답변 유실.
+    it('토큰이 만료되면 진행 중 생성이 있어도 만료로 거둔다 — 생성은 이어받기 유예로 넘어간다(ws-token-expiry)', () => {
         const generating = mkWs({ _abortController: new AbortController() });
-        const dead = sweepHeartbeat([generating] as never, () => true);
-        expect(dead).toHaveLength(0);
-        expect(generating.ping).toHaveBeenCalled();
-        expect(generating._isAlive).toBe(false); // 다음 스윕의 pong 검사로 이어짐
+        expect(sweepHeartbeat([generating] as never, () => true)).toEqual([{ ws: generating, reason: 'token_expired' }]);
+        expect(generating.ping).not.toHaveBeenCalled();
     });
 
     it('정상 연결은 ping 을 보내고 alive 플래그를 내린다', () => {

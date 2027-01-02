@@ -352,9 +352,10 @@ export class DashboardServer {
      * @returns HTTP 서버가 완전히 닫히면 resolve (reject 하지 않음)
      */
     async stop(): Promise<void> {
-        this.wsHandler.stopHeartbeat();
+        // 접수를 먼저 막는다(stopAll). 계정 폐기 구독은 연결이 다 닫힐 때까지 둔다.
         await getInFlightStreamRegistry().stopAll(WEBSOCKET_TIMEOUTS.STREAM_STOP_WAIT_MS);
         await closeServerConnections(this.server, this.wss);
+        this.wsHandler.stopHeartbeat();
         this.cluster.stop();
     }
 

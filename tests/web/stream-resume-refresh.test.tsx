@@ -30,7 +30,7 @@ class FakeWebSocket {
   sent: Array<Record<string, unknown>> = [];
   onopen: (() => void) | null = null;
   onmessage: ((ev: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((ev?: { code: number; reason: string }) => void) | null = null;
   onerror: (() => void) | null = null;
   constructor(readonly url: string) {
     FakeWebSocket.all.push(this);
@@ -40,9 +40,12 @@ class FakeWebSocket {
     this.sent.push(JSON.parse(data));
   }
   close() {
+    this.closedByServer();
+  }
+  closedByServer(ev?: { code: number; reason: string }) {
     if (this.readyState === 3) return;
     this.readyState = 3;
-    this.onclose?.();
+    this.onclose?.(ev);
   }
   open() {
     this.readyState = 1;
@@ -169,7 +172,7 @@ test('표식이 있으면 그 대화를 열고, 소켓이 열릴 때 resume{stre
   }
 });
 
-test('만드는 중에 소켓이 안내 없이 닫히면(접속 토큰 만료) 실패로 보이지 않고, 새 소켓이 이어받기를 보낸다', async () => {
+test('만드는 중에 소켓이 안내 없이 닫히면 실패로 보이지 않고, 새 소켓이 이어받기를 보낸다', async () => {
   const v = await mountSocket({});
   try {
     const first = v.ws();
@@ -186,6 +189,83 @@ test('만드는 중에 소켓이 안내 없이 닫히면(접속 토큰 만료) �
     assert.equal(useAppStore.getState().isGenerating, true);
     assert.equal(useAppStore.getState().chatHistory.at(-1)?.content, '앞부분과 뒷부분');
   } finally { await v.cleanup(); }
+});
+
+/** 로그인한 사용자가 답을 받는 중에 접속 토큰이 만료돼 닫힌다. refresh 와 auth/me 의 답은 시험이 정한다 */
+async function expireWhileStreaming(opts: { refresh: () => Promise<number>; account: string | null; code?: number; reason?: string }) {
+  const calls: string[] = [];
+  const v = await mountSocket({});
+  const base = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), 'http://localhost').pathname;
+    if (path === '/api/auth/refresh') {
+      calls.push('refresh');
+      const status = await opts.refresh();
+      return Response.json({ success: status === 200 }, { status });
+    }
+    if (path === '/api/auth/me') {
+      calls.push('me');
+      return Response.json({ success: true, data: { user: opts.account === null ? null : { id: opts.account, role: 'user' } } });
+    }
+    return base(input, init);
+  }) as typeof fetch;
+  const first = v.ws();
+  await act(async () => { first.open(); });
+  useAppStore.setState({
+    auth: { currentUser: { id: 'u1' } as never, isGuestMode: false },
+    chatHistory: [{ role: 'user', content: '질문' }] as never,
+  });
+  await act(async () => { useAppStore.getState().setStreaming(true); });
+  await v.serverSays({ type: 'token', token: '앞부분', streamId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', seq: 1 });
+  await act(async () => { first.closedByServer({ code: opts.code ?? 1008, reason: opts.reason ?? 'token_expired' }); });
+  const next = async () => {
+    for (let i = 0; i < 40 && v.ws() === first; i++) await v.settle(50);
+    assert.notEqual(v.ws(), first, '새 소켓이 없다');
+    await act(async () => { v.ws().open(); });
+    return v.ws();
+  };
+  const cleanup = async () => {
+    useAppStore.setState({ auth: { currentUser: null, isGuestMode: true } });
+    await v.cleanup();
+  };
+  return { v, first, calls, next, cleanup };
+}
+
+test('접속 토큰이 만료돼 닫히면 갱신과 계정 확인이 끝난 뒤에만 다시 붙어 이어받는다', async () => {
+  let renewed!: (status: number) => void;
+  const h = await expireWhileStreaming({ refresh: () => new Promise((r) => { renewed = r; }), account: 'u1' });
+  try {
+    await act(async () => { h.v.dom.window.dispatchEvent(new h.v.dom.window.Event('online')); }); // 네트워크가 돌아왔다는 알림도 서둘러 붙게 한다
+    await h.v.settle(1500); // 보통의 재연결이면 벌써 붙었을 시간
+    assert.equal(h.v.ws(), h.first, '갱신하는 동안 붙지 않는다');
+    renewed(200);
+    const ws = await h.next();
+    assert.deepEqual(h.calls, ['refresh', 'me']);
+    assert.deepEqual(ws.resumes().map((m) => m.streamId), ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
+  } finally { await h.cleanup(); }
+});
+
+for (const [name, status, account] of [
+  ['갱신하지 못하면', 401, 'u1'], ['다른 계정이 되었으면', 200, 'u2'], ['로그인이 풀렸으면', 200, null],
+] as const) {
+  test(`접속 토큰이 만료돼 닫힌 뒤 ${name} 이어받지 않고 끝낸다`, async () => {
+    const h = await expireWhileStreaming({ refresh: async () => status, account });
+    try {
+      const ws = await h.next();
+      await h.v.settle(50);
+      assert.deepEqual(ws.resumes(), []);
+      assert.equal(useAppStore.getState().isGenerating, false);
+      assert.equal(useAppStore.getState().chatHistory.at(-1)?.role, 'system', '끊겼다고 알린다');
+    } finally { await h.cleanup(); }
+  });
+}
+
+test('다른 까닭으로 닫힌 1008 은 토큰을 갱신하지 않는다', async () => {
+  const h = await expireWhileStreaming({ refresh: async () => 200, account: 'u1', reason: 'user_mismatch' });
+  try {
+    await h.next();
+    assert.deepEqual(h.calls, []);
+  } finally { await h.cleanup(); }
 });
 
 test('소켓이 먼저 열려 있으면 대화를 연 뒤 바로 resume 을 보낸다', async () => {

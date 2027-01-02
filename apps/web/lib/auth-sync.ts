@@ -139,6 +139,16 @@ async function syncAuthInner(): Promise<boolean> {
   }
 }
 
+/** 지금 쿠키가 가리키는 계정 — 로그인하지 않았거나 확인하지 못했으면 null. 화면의 로그인 상태는 바꾸지 않는다. */
+export async function signedInAccountId(): Promise<string | null> {
+  try {
+    const id = (await fetchMe())?.data?.user?.id;
+    return id === undefined || id === null ? null : String(id);
+  } catch {
+    return null;
+  }
+}
+
 async function syncAuthOnce(): Promise<boolean> {
   const continued = hadSession(); // 로그아웃 없이 이어진 세션인가 — 아래 markHadSession 전에 읽는다
   let res = await fetchMe();

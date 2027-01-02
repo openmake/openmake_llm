@@ -25,7 +25,7 @@ import { canResumeInto, isReloadedPage, saveOpenChatMarker, saveStreamResumeMark
 import { CLIENT_TIMING } from "./config";
 import { announceAgentTaskChange } from "./agent-task-change";
 import { trackAgentTaskStart } from "./agent-task-chat-reroute";
-import { AUTH_RESTORED_EVENT } from "./auth-sync";
+import { AUTH_RESTORED_EVENT, signedInAccountId } from "./auth-sync";
 import { autoTaskGoal } from "./auto-task-goal";
 import { autoTaskLimit } from "./auto-task-limit";
 import { longRunningCreateField } from "./agent-task-long-running";
@@ -186,6 +186,8 @@ export function useChatSocket() {
   // 탭마다 독립된 키를 발급하고 새로고침으로 복구할 때만 이전 키를 이어 쓴다.
   const laneRef = useRef<string | undefined>(undefined);
   const pendingResumeRef = useRef(false);
+  /** 접속 토큰이 만료돼 갱신하는 중 — 끝날 때까지 다시 붙지 않는다(옛 쿠키로 붙으면 손님이 되어 답을 잃는다) */
+  const renewingRef = useRef(false);
   // 생성 중에 누른 중단 — 죽은 소켓으로 보냈으면 서버에 닿지 않았다. 재연결 뒤 resume 다음에 다시 보내고,
   // 서버가 결과(aborted·done·error·resume_none)를 알려 주면 푼다(ws-pending-abort).
   const pendingAbortRef = useRef(false);
@@ -267,7 +269,7 @@ export function useChatSocket() {
 
   const connect = useCallback(() => {
     if (typeof window === "undefined") return;
-    if (unmountedRef.current) return;
+    if (unmountedRef.current || renewingRef.current) return;
     if (wsRef.current && wsRef.current.readyState <= 1) return;
 
     const ws = new WebSocket(resolveWsUrl(localeRef.current));
@@ -275,7 +277,7 @@ export function useChatSocket() {
 
     // 끊김 처리 — onclose 와 죽은 소켓 버리기(dropSocket)가 함께 쓴다. 소켓마다 한 번만 돈다.
     let closedHandled = false;
-    const handleClosed = () => {
+    const handleClosed = (tokenExpired = false) => {
       if (closedHandled) return;
       closedHandled = true;
       liveness.stop();
@@ -287,6 +289,10 @@ export function useChatSocket() {
         setStreaming(false);
       }
       if (unmountedRef.current) return;
+      if (tokenExpired) {
+        void renewThenReconnect();
+        return;
+      }
       // 지수 백오프 재연결 (최대 10회) — 타이머 핸들을 저장해 언마운트 시 취소 가능하게.
       if (reconnectRef.current < 10) {
         const delay = Math.min(
@@ -296,6 +302,34 @@ export function useChatSocket() {
         reconnectRef.current += 1;
         reconnectTimerRef.current = setTimeout(() => connectRef.current(), delay);
       }
+    };
+    // 접속 토큰이 만료돼 서버가 닫았다 — 쿠키를 갱신하고 같은 계정인지 확인한 뒤에 다시 붙어 이어받는다.
+    // 갱신하지 못했거나 계정이 바뀌었으면 이어받지 않는다: 저장된 답을 찾아 보이거나 끊겼다고 알린다.
+    const renewThenReconnect = async () => {
+      const owner = useAppStore.getState().auth.currentUser?.id;
+      renewingRef.current = true;
+      let same = false;
+      const renew = async () => (await refreshOnce()) && (await signedInAccountId()) === String(owner);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      // 갱신 요청이 매달려도 연결은 다시 붙는다
+      const gaveUp = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), CLIENT_TIMING.WS_RENEW_WAIT_MS);
+      });
+      try {
+        same = owner !== undefined && (await Promise.race([renew(), gaveUp]));
+      } catch {
+        /* 갱신하지 못했다 */
+      } finally {
+        clearTimeout(timer);
+        renewingRef.current = false;
+      }
+      if (unmountedRef.current) return;
+      if (!same && pendingResumeRef.current) {
+        pendingResumeRef.current = false;
+        endLostStream();
+      }
+      reconnectRef.current = 0;
+      connectRef.current();
     };
     // 죽은(half-open) 소켓 버리기 — 핸들러를 먼저 떼어 늦게 오는 onclose 가 두 번째 재연결을 걸지 않게 하고,
     // 1~2분 늦게 올 onclose 를 기다리지 않고 끊김 처리(이어받기 표시·재연결)를 지금 한다.
@@ -470,6 +504,27 @@ export function useChatSocket() {
       }
     };
 
+    // 이어받을 답이 없다(끊긴 사이 완료·보관 만료 등) — 생성은 끝났으므로 진행 표시를 풀고,
+    // 저장된 답변이 있으면 그것으로 채운다. 없으면 안내만 남긴다.
+    const endLostStream = () => {
+      // 끊길 때 생성 표시는 이미 껐다 — 지금 생성 중이면 그 사이 새로 보낸 요청이라 건드리지 않는다.
+      if (useAppStore.getState().isGenerating) return;
+      setStreaming(false);
+      setModeProgress(null);
+      setOrchestratorProgress(null);
+      setActiveTool(null);
+      flushPendingMcpResources();
+      useAppStore.getState().commitTurnToolCalls();
+      useAppStore.setState({ pendingChatApprovals: [] });
+      const lostSessionId = useAppStore.getState().currentSessionId;
+      void recoverFinishedAnswer().then((recovered) => {
+        const now = useAppStore.getState();
+        if (now.isGenerating) return; // 그 사이 새로 보냈다 — 그 턴이 끝날 때 정리된다
+        if (!recovered && now.currentSessionId === lostSessionId) appendMessage({ role: "system", notice: true, content: tRef.current("resumeNone") });
+        runDeferredAfterStream();
+      });
+    };
+
     // token_warning 처리 — 웹은 HttpOnly 쿠키라 토큰을 못 읽으므로 REST refresh(쿠키 회전) 후
     // WS 를 재연결(새 핸드셰이크가 새 쿠키로 재인증)한다. 스트리밍 중이면 종료 후로 미룬다.
     const refreshAndReconnect = () => {
@@ -550,27 +605,9 @@ export function useChatSocket() {
         case "served_model":
           if (typeof data.model === "string" && data.model) setServedModel(data.model);
           break;
-        case "resume_none": {
-          // 이어받을 스트림 없음(끊긴 사이 완료·보관 만료 등) — 생성은 끝났으므로 진행 표시를 풀고,
-          // 저장된 답변이 있으면 그것으로 채운다. 없으면 안내만 남긴다.
-          // 끊길 때 생성 표시는 이미 껐다 — 지금 생성 중이면 그 사이 새로 보낸 요청이라 건드리지 않는다.
-          if (useAppStore.getState().isGenerating) break;
-          setStreaming(false);
-          setModeProgress(null);
-          setOrchestratorProgress(null);
-          setActiveTool(null);
-          flushPendingMcpResources();
-          useAppStore.getState().commitTurnToolCalls();
-          useAppStore.setState({ pendingChatApprovals: [] });
-          const lostSessionId = useAppStore.getState().currentSessionId;
-          void recoverFinishedAnswer().then((recovered) => {
-            const now = useAppStore.getState();
-            if (now.isGenerating) return; // 그 사이 새로 보냈다 — 그 턴이 끝날 때 정리된다
-            if (!recovered && now.currentSessionId === lostSessionId) appendMessage({ role: "system", notice: true, content: tRef.current("resumeNone") });
-            runDeferredAfterStream();
-          });
+        case "resume_none":
+          endLostStream();
           break;
-        }
         case "done":
           // sessionId 는 session_created 이벤트가 담당(done 페이로드엔 없음).
           // cleanedContent 가 있으면 누적 본문을 placeholder 치환본으로 reset(아티팩트 이중 렌더 방지).
@@ -752,7 +789,7 @@ export function useChatSocket() {
       }
     };
 
-    ws.onclose = handleClosed;
+    ws.onclose = (e?: CloseEvent) => handleClosed(e?.code === 1008 && e.reason === "token_expired");
 
     ws.onerror = () => ws.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps

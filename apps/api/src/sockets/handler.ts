@@ -165,6 +165,7 @@ export class WebSocketHandler {
 
             // WebSocket 연결 인증
             const auth = await authenticateWebSocket(req, log);
+            if (this.refuseWhenStopping(ws)) { early.discard(); return; }
 
             const extWs = ws as ExtendedWebSocket;
             const clientIp = this.guard.getClientIp(req);
@@ -272,7 +273,7 @@ export class WebSocketHandler {
                 const wsRequestId = crypto.randomUUID();
                 await runWithRequestContext({ requestId: wsRequestId }, async () => {
                     try {
-                        if (!this.validateSessionOnMessage(ws)) {
+                        if (this.refuseWhenStopping(ws) || !this.validateSessionOnMessage(ws)) {
                             return;
                         }
 
@@ -451,18 +452,13 @@ export class WebSocketHandler {
             // 수집된 좀비 연결 일괄 종료 (Set 순회 완료 후)
             for (const { ws, reason } of deadConnections) {
                 const extWs = ws as ExtendedWebSocket;
-                log.info(reason === 'token_expired'
-                    ? `[WS] 인증 토큰 만료 → 연결 종료: userId=${extWs._authenticatedUserId || 'anonymous'}`
-                    : `[WS] 하트비트 미응답 → 연결 종료: userId=${extWs._authenticatedUserId || 'anonymous'}`);
-                // 진행 중 생성은 detach(유예 후 abort) — 이어받기 대상이 아니면 즉시 중단
-                if (!getInFlightStreamRegistry().detach(extWs) && extWs._abortController) {
-                    extWs._abortController.abort();
-                    extWs._abortController = null;
-                }
+                if (reason === 'token_expired') { this.closeExpired(ws, false); continue; }
+                log.info(`[WS] 하트비트 미응답 → 연결 종료: userId=${extWs._authenticatedUserId || 'anonymous'}`);
+                this.releaseStream(extWs);
                 this.unregisterConnection(ws);
-                // 키가 만료된 브리지 연결은 사유를 실어 닫는다(앱이 만료를 알린다) — 그 밖은 종전대로 terminate
-                if (!(reason === 'token_expired' && closeExpiredBridge(ws))) ws.terminate();
+                ws.terminate();
             }
+            for (const ws of this.clients) this.warnExpiry(ws);
         }, WEBSOCKET_TIMEOUTS.HEARTBEAT_INTERVAL_MS); // 30초 주기
         // Allow process to exit during tests — don't hold event loop
         if (this.heartbeatInterval && typeof this.heartbeatInterval === 'object' && 'unref' in this.heartbeatInterval) {
@@ -496,15 +492,39 @@ export class WebSocketHandler {
         const extWs = ws as ExtendedWebSocket;
 
         if (this.isTokenExpired(extWs)) {
-            // 답을 만드는 중이면 안내 없이 닫는다 — 오류 안내는 화면에서 그 답의 실패로 읽힌다. 화면은 끊긴 것으로 보고 새 토큰으로 다시 붙어 이어받는다.
-            const streaming = getInFlightStreamRegistry().detach(extWs);
-            log.info(`[WS] 인증 토큰 만료 → 연결 종료: userId=${extWs._authenticatedUserId || 'anonymous'} 생성 중=${streaming}`);
-            if (!streaming) ws.send(connectionErrorFrame(extWs._noticeLanguage, 'tokenExpired'));
-            this.unregisterConnection(ws);
-            ws.close(1008, 'token_expired');
+            this.closeExpired(ws, true);
             return false;
         }
 
+        this.warnExpiry(ws);
+        return true;
+    }
+
+    /**
+     * 접속 토큰이 만료된 연결을 닫는다 — 메시지를 받을 때와 심박이 같은 길을 쓴다.
+     * 만들던 답은 이어받기 유예로 넘긴다. 그때는 안내를 보내지 않는다: 화면에서 그 답의 실패로 읽힌다. 화면은 사유를 보고 토큰을 갱신한 뒤 다시 붙어 이어받는다.
+     */
+    private closeExpired(ws: WebSocket, notify: boolean): void {
+        const extWs = ws as ExtendedWebSocket;
+        const resumable = this.releaseStream(extWs);
+        log.info(`[WS] 인증 토큰 만료 → 연결 종료 (이어받을 답 ${resumable ? '있음' : '없음'})`);
+        if (notify && !resumable) ws.send(connectionErrorFrame(extWs._noticeLanguage, 'tokenExpired'));
+        this.unregisterConnection(ws);
+        // 키가 만료된 브리지 연결은 따로 정한 사유로 닫는다(앱이 만료를 알린다)
+        if (!closeExpiredBridge(ws)) ws.close(1008, 'token_expired');
+    }
+
+    /** 만들던 답을 이어받기 유예로 넘긴다 — 이어받을 수 없는 답이면 바로 멈춘다. @returns 이어받을 수 있는가 */
+    private releaseStream(extWs: ExtendedWebSocket): boolean {
+        if (getInFlightStreamRegistry().detach(extWs)) return true;
+        extWs._abortController?.abort();
+        extWs._abortController = null;
+        return false;
+    }
+
+    /** 만료가 가까우면 알린다 — 메시지가 없는 연결도 심박마다 본다 */
+    private warnExpiry(ws: WebSocket): void {
+        const extWs = ws as ExtendedWebSocket;
         if (extWs._authTokenExpiresAtMs) {
             const now = Date.now();
             const remainingMs = extWs._authTokenExpiresAtMs - now;
@@ -516,12 +536,17 @@ export class WebSocketHandler {
                 }
             }
         }
+    }
 
+    /** 서버가 꺼지는 중이면 연결을 닫고 true — 만들던 답은 이 연결이 닫혀도 멈춰 저장된다 */
+    private refuseWhenStopping(ws: WebSocket): boolean {
+        if (!getInFlightStreamRegistry().stopping) return false;
+        ws.close(1001, 'server_shutdown');
         return true;
     }
 
     /**
-     * 하트비트 및 정리 타이머 중지 (서버 종료 시 호출)
+     * 하트비트·정리 타이머와 계정 폐기 구독을 멈춘다 — 연결을 다 정리한 뒤에 부른다
      */
     public stopHeartbeat(): void {
         if (this.heartbeatInterval) {

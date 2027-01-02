@@ -543,6 +543,19 @@ describe('InFlightStreamRegistry — 서버 종료(stopAll)', () => {
         expect([a.signal.aborted, b.signal.aborted, saved]).toEqual([true, true, 2]);
     });
 
+    it('새 요청에 밀려 목록에서 빠진 답도 저장을 마칠 때까지 기다린다', async () => {
+        const reg = new InFlightStreamRegistry(60_000, 60_000);
+        const ws = fakeWs('u1');
+        const replaced = reg.open('u:u1', ws, new AbortController());
+        const next = new AbortController();
+        const entry = reg.open('u:u1', ws, next);
+        next.signal.addEventListener('abort', () => reg.close(entry));
+        let saved = false;
+        setTimeout(() => { saved = true; reg.close(replaced); }, 80);
+        await reg.stopAll(2000);
+        expect(saved).toBe(true);
+    });
+
     it('끝나지 않는 저장을 끝없이 기다리지 않고, 이미 끝난 답은 건드리지 않는다', async () => {
         const reg = new InFlightStreamRegistry(60_000, 60_000);
         const [stuck, done] = [new AbortController(), new AbortController()];
