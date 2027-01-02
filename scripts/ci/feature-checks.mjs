@@ -218,7 +218,7 @@ export function jestGroups(tests, env) {
   delete withoutDatabase.TEST_DATABASE_URL;
   return [
     { name: 'jest-db', tests: [...tests].filter(test => DB_TEST_RE.test(test)), args: ['--maxWorkers=1'], env },
-    { name: 'jest', tests: [...tests].filter(test => !DB_TEST_RE.test(test)), args: [], env: withoutDatabase },
+    { name: 'jest', tests: [...tests].filter(test => !DB_TEST_RE.test(test)), args: [`--maxWorkers=${env.PROBE_WORKERS || 2}`], env: withoutDatabase },
   ].filter(group => group.tests.length);
 }
 export async function runFeatures(files, options = {}) {
@@ -292,7 +292,7 @@ export async function runFeatures(files, options = {}) {
     }
     phases.end();
   };
-  await all([runJest(), runSuites()]);
+  if (env.PROBE_BESIDE === '0') { await runJest(); await runSuites(); } else await all([runJest(), runSuites()]);
   return { selection, relatedTests: [...tests].map(path => relative(root, path)), typeOnly, phases: phases.seconds, ...(jestSuites ? { jestSuites } : {}), ...(notExecuted.length ? { notExecuted } : {}), ...(hostSetup ? { hostSetup } : {}), ...(iosScripts ? { iosScripts } : {}) };
 }
 const isMain = isEntrypoint(import.meta.url);
