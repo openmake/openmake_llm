@@ -33,6 +33,8 @@ import type { ToolCallServer } from '../../../runtime-ports/tool-runtime';
 
 const USER = { userId: '3', role: 'user' as const };
 const read = { name: 'read', description: '', inputSchema: { type: 'object' as const, properties: {} } };
+/** 보내기 전에 연결이 끊겨 있었다 */
+const lost = () => ({ ...reply('Not connected', true), connectionLost: 'safe' as const });
 const reply = (text: string, isError = false): MCPToolResult => ({ content: [{ type: 'text', text }], ...(isError ? { isError } : {}) });
 const textOf = (r: MCPToolResult): string => r.content.map((c) => ('text' in c ? c.text : '')).join('');
 /** 호출이 닿은 서버 id */
@@ -161,7 +163,7 @@ describe('판정한 서버로만 간다', () => {
     });
 
     it('끊겨서 다시 띄웠을 때 같은 이름의 다른 서버면 재시도하지 않는다', async () => {
-        addMine('mcp-a', 'files', { answer: () => reply('Not connected', true) });
+        addMine('mcp-a', 'files', { answer: () => lost() });
         ensureUserServers.mockImplementation(async () => addMine('mcp-b', 'files'));
         expect((await execute('files::read')).isError).toBe(true);
         expect(reached).toEqual(['mcp-a']);
@@ -284,7 +286,7 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
 
     it.each(CALLS)('%s — 다시 이은 서버가 다른 서버면 보내지 않는다', async (_label, call) => {
         saveMine('mcp-a', 'files');
-        start('mcp-a', { answer: () => { ensureUserServers.mockImplementation(async () => addMine('mcp-b', 'files', { outside })); return reply('Not connected', true); } });
+        start('mcp-a', { answer: () => { ensureUserServers.mockImplementation(async () => addMine('mcp-b', 'files', { outside })); return lost(); } });
         const r = await call();
         expect(r.isError).toBe(true);
         expect(reached).toEqual(['mcp-a']);
@@ -292,11 +294,11 @@ describe('승인 때 서버를 정하지 못한 호출(bindServer)', () => {
 
     it('다시 이은 서버가 다르면 서버가 바뀌었다고 답하고, 같은 서버면 한 번 더 부른다', async () => {
         saveMine('mcp-a', 'files');
-        start('mcp-a', { answer: () => { start('mcp-b'); return reply('Not connected', true); } });
+        start('mcp-a', { answer: () => { start('mcp-b'); return lost(); } });
         expect(textOf(await approved('files::read'))).toContain('서버 연결이 바뀌어');
         await pool.closeAll();
         reached.length = 0;
-        start('mcp-a', { answer: () => (reached.length === 1 ? reply('Not connected', true) : reply('ran')) });
+        start('mcp-a', { answer: () => (reached.length === 1 ? lost() : reply('ran')) });
         expect(textOf(await approved('files::read'))).toBe('ran');
         expect(reached).toEqual(['mcp-a', 'mcp-a']);
     });

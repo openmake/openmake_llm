@@ -7,7 +7,7 @@
  */
 const executeTool = jest.fn();
 /** 별칭 해석 — 이 사용자의 서버 srv 만 안다 */
-const resolveCallName = jest.fn(async (_userId: string, name: string, _opts?: { startServers?: boolean }) => name.replace(/^mcp__srv__/, 'srv::'));
+const resolveCallName = jest.fn(async (_userId: string, name: string, _opts?: { startServers?: boolean; signal?: AbortSignal }) => name.replace(/^mcp__srv__/, 'srv::'));
 /** 지금 srv 라는 이름의 서버 */
 let srvId: string | null = 'srv-1';
 let unread = false;
@@ -118,7 +118,15 @@ describe('runSubagent — 별칭 이름(mcp__서버__도구)', () => {
 
     it.each([[undefined, true], [true, false]])('내부 전용 문맥(%s)이면 이름을 풀려고 쉬던 서버를 띄우지 않는다', async (internalOnly, startServers) => {
         await run({ policy: 'none', skip: true, tools: ['web_search'], internalOnly, calls: [{ id: 'c1', name: 'mcp__srv__create_item', args: {} }] }).out;
-        expect(resolveCallName).toHaveBeenCalledWith('3', 'mcp__srv__create_item', { startServers });
+        expect(resolveCallName).toHaveBeenCalledWith('3', 'mcp__srv__create_item', { startServers, signal: expect.any(AbortSignal) });
+    });
+
+    it('이름을 풀려고 서버를 기다리는 동안에도 작업의 중단이 닿는다', async () => {
+        const { out } = run({ policy: 'none', skip: true, tools: ['web_search'], calls: [{ id: 'c1', name: 'mcp__srv__create_item', args: {} }] });
+        await out;
+        const passed = resolveCallName.mock.calls[0][2]?.signal;
+        controllers[controllers.length - 1].abort();
+        expect(passed?.aborted).toBe(true);
     });
 });
 

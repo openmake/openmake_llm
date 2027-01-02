@@ -139,7 +139,7 @@ describe('사용자 풀 경로 — 복구 대기 중 중단', () => {
     });
 
     it('연결 끊김 재시도 준비(풀 보장) 중 중단되면 재시도를 부르지 않는다', async () => {
-        const first = jest.fn(async () => ({ content: [{ type: 'text', text: 'Not connected' }], isError: true }));
+        const first = jest.fn(async () => ({ content: [{ type: 'text', text: 'Not connected' }], isError: true, connectionLost: 'safe' }));
         pool.add('3', 'mcp_3_od', client('connected', first) as unknown as ExternalMCPClient);
         const retryCall = jest.fn(async () => OK);
         const gate = deferred();
@@ -161,7 +161,7 @@ describe('사용자 풀 경로 — 복구 대기 중 중단', () => {
     });
 
     it('중단이 없으면 종전대로 재시도한다(회귀)', async () => {
-        const first = jest.fn(async () => ({ content: [{ type: 'text', text: 'Not connected' }], isError: true }));
+        const first = jest.fn(async () => ({ content: [{ type: 'text', text: 'Not connected' }], isError: true, connectionLost: 'safe' }));
         pool.add('3', 'mcp_3_od', client('connected', first) as unknown as ExternalMCPClient);
         const retryCall = jest.fn(async () => OK);
         ensureUserServers.mockImplementation(async () => { pool.add('3', 'mcp_3_od', client('connected', retryCall) as unknown as ExternalMCPClient); });

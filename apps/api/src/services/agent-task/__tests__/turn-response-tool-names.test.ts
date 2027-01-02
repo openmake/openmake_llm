@@ -43,7 +43,7 @@ describe('normalizeTurnToolCalls — 글로 새어 나온 호출의 이름', () 
 });
 
 describe('normalizeTurnToolCalls — 별칭 이름(mcp__서버__도구)', () => {
-    const resolveCallName = jest.fn(async (_userId: string, name: string, _opts?: { startServers?: boolean }) => name.replace(/^mcp__srv__/, 'srv::'));
+    const resolveCallName = jest.fn(async (_userId: string, name: string, _opts?: { startServers?: boolean; signal?: AbortSignal }) => name.replace(/^mcp__srv__/, 'srv::'));
     beforeEach(() => { resolveCallName.mockClear(); registerToolRuntime({ ...getToolRuntime(), resolveCallName }); });
     afterEach(() => resetToolRuntime());
 
@@ -51,6 +51,14 @@ describe('normalizeTurnToolCalls — 별칭 이름(mcp__서버__도구)', () => 
         const result = { content: '', tool_calls: [{ id: 'c1', type: 'function' as const, function: { name: 'mcp__srv__create_item', arguments: {} } }] };
         await normalizeTurnToolCalls({ ...base, userCtx: { userId: 'u', ...(egressInternalOnly ? { egressInternalOnly } : {}) }, result });
         expect(result.tool_calls[0].function.name).toBe('srv::create_item');
-        expect(resolveCallName).toHaveBeenCalledWith('u', 'mcp__srv__create_item', { startServers });
+        expect(resolveCallName).toHaveBeenCalledWith('u', 'mcp__srv__create_item', { startServers, signal: expect.any(AbortSignal) });
+    });
+
+    it('이름을 풀려고 서버를 기다리는 동안에도 작업의 중단이 닿는다', async () => {
+        const stop = new AbortController();
+        const result = { content: '', tool_calls: [{ id: 'c1', type: 'function' as const, function: { name: 'mcp__srv__create_item', arguments: {} } }] };
+        await normalizeTurnToolCalls({ ...base, result, signal: stop.signal });
+        stop.abort();
+        expect(resolveCallName.mock.calls[0][2]?.signal?.aborted).toBe(true);
     });
 });

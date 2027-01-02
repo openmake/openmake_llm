@@ -13,7 +13,7 @@ jest.mock('../../org/effective-policy', () => ({
     ...jest.requireActual('../../org/effective-policy'),
     resolveEffectivePolicy: jest.fn(async () => ({ approvalPolicyMin: 'high-risk' })), // 운영 기본 정책
 }));
-const mockResolveCallName = jest.fn(async (_userId: string, name: string, _opts?: { startServers?: boolean }) => (name === 'mcp__notion__create_page' ? 'notion::create_page' : name));
+const mockResolveCallName = jest.fn(async (_userId: string, name: string, _opts?: { startServers?: boolean; signal?: AbortSignal }) => (name === 'mcp__notion__create_page' ? 'notion::create_page' : name));
 jest.mock('../../../runtime-ports/tool-runtime', () => {
     const actual = jest.requireActual('../../../runtime-ports/tool-runtime');
     return {
@@ -34,7 +34,7 @@ import type { ExternalProviderDeps } from '../external-provider-types';
 const exec = executeExternalTool as jest.Mock;
 type Pending = Parameters<NonNullable<ExternalProviderDeps['chatApprovalPendingCallback']>>[0];
 
-async function chat(decide: 'approve' | 'reject') {
+async function chat(decide: 'approve' | 'reject', abortSignal?: AbortSignal) {
     const streamChat = jest.fn()
         .mockResolvedValueOnce({ content: '', toolCalls: [{ id: 'c1', name: 'mcp__notion__create_page', args: { title: 'x' } }], finishReason: 'tool_calls' })
         .mockResolvedValue({ content: '답변', toolCalls: [], finishReason: 'stop' });
@@ -48,7 +48,7 @@ async function chat(decide: 'approve' | 'reject') {
         providerId: 'local-llm', modelId: 'm', fullId: 'local-llm:m',
         provider: { getCapabilities: () => ({ vision: false, toolCalling: true }), streamChat },
     } as never;
-    const req = { message: '노션에 정리해줘', userId: 'u1', userRole: 'user', history: [], sessionId: `s-alias-${decide}`, approvalCards: true };
+    const req = { abortSignal, message: '노션에 정리해줘', userId: 'u1', userRole: 'user', history: [], sessionId: `s-alias-${decide}`, approvalCards: true };
     await streamFromExternalProvider(deps, resolved, req as never, () => {}, { resolvedLanguage: 'ko' });
     const messages = (streamChat.mock.calls[1] as unknown[]).flatMap((a) => {
         const m = Array.isArray(a) ? a : (a as { messages?: unknown[] } | undefined)?.messages;
@@ -69,7 +69,7 @@ it.each([[true, false], [undefined, true]])('내부 전용 문맥(%s)이면 이�
     mockResolveCallName.mockClear();
     const calls = [{ id: 'c1', name: 'mcp__notion__create_page', args: {} }];
     await resolveToolCallNames({ currentUserContext: { userId: 'u1', role: 'user', egressInternalOnly } } as never, calls as never);
-    expect(mockResolveCallName).toHaveBeenCalledWith('u1', 'mcp__notion__create_page', { startServers });
+    expect(mockResolveCallName).toHaveBeenCalledWith('u1', 'mcp__notion__create_page', { startServers, signal: expect.any(AbortSignal) });
 });
 
 it('승인하면 실제 이름으로 실행하고, 다음 턴 대화에도 실제 이름이 남는다', async () => {
@@ -77,4 +77,14 @@ it('승인하면 실제 이름으로 실행하고, 다음 턴 대화에도 실�
     expect(exec.mock.calls.map((c) => c[1])).toEqual(['notion::create_page']);
     expect(messages.flatMap((m) => m.tool_calls ?? []).map((c) => c.function.name)).toEqual(['notion::create_page']);
     expect(messages.filter((m) => m.role === 'tool').map((m) => m.tool_name)).toEqual(['notion::create_page']);
+});
+
+it('이름을 풀려고 서버를 기다리는 동안에도 사용자의 중지가 닿는다', async () => {
+    const stop = new AbortController();
+    mockResolveCallName.mockClear();
+    await chat('approve', stop.signal);
+    const passed = mockResolveCallName.mock.calls[0][2]?.signal;
+    expect(passed?.aborted).toBe(false);
+    stop.abort();
+    expect(passed?.aborted).toBe(true);
 });
