@@ -14,10 +14,12 @@ import { runSelectedE2E } from './feature-checks-e2e.mjs';
 import { runCommand, stopGroup } from './dev-checks-process.mjs';
 import { changedFiles } from './feature-checks.mjs';
 import { isEntrypoint } from './entrypoint.mjs';
+import { phaseTimer } from './phase-timer.mjs';
 import { isolatedDatabase, startModelFixture, assertChat, assertHealthIdentity, MODEL } from './dev-checks-fixture.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
 const { Client } = require('pg');
+export const BUILD_PARTS = ['build:packages', 'build:backend', 'build:frontend-next'];
 // feature-checks runs every selected suite in one process, so its limit follows the size of dev's diff against main, not one
 // command. A 323-file diff measured ~11.5 min on a CI runner (selection 100s, 1382 Jest suites 365s, web 80s, pipeline 25s,
 // infra 35s, bridge 30s, CLI 50s); the same suites vary by ~1.4x between runners. It must stay below the dev-checks.yml job limit
@@ -77,6 +79,8 @@ export async function main(sha, { output = resolve(root, 'logs/dev-checks.json')
   const onTerm = () => onSignal('SIGTERM'), onInt = () => onSignal('SIGINT');
   process.once('SIGTERM', onTerm); process.once('SIGINT', onInt);
   let temporary, admin, connected = false, created = false, api, web, fixture;
+  const phases = phaseTimer();
+  evidence.phases = phases.seconds;
   const dbName = `pipeline_${Date.now()}_${process.pid}_test`;
   const command = (bin, args, cwd, env, limits = {}) => runCommand(bin, args, { cwd, env, signal: controller.signal, ...limits });
   const request = (url, options = {}) => httpRequest(url, { ...options, signal: AbortSignal.any([controller.signal, options.signal || AbortSignal.timeout(90_000)]) });
@@ -113,24 +117,33 @@ export async function main(sha, { output = resolve(root, 'logs/dev-checks.json')
       API_PROXY_TARGET: `http://127.0.0.1:${apiPort}`, CORS_ORIGINS: `http://127.0.0.1:${webPort}`,
       NEXT_TELEMETRY_DISABLED: '1', CSRF_PROTECTION: 'enforce',
     };
+    phases.start('checkout');
     // A fresh local clone excludes all untracked .env, operational data and developer credentials.
     await command('git', ['clone', '--shared', '--no-checkout', root, checkout], temporary, env);
     // Local clones copy local heads, but CI has no local main branch. Preserve the comparison ref explicitly.
     await command('git', ['fetch', root, 'refs/remotes/origin/main:refs/remotes/origin/main'], checkout, env);
     await command('git', ['checkout', '--detach', sha], checkout, env);
+    phases.start('install');
     await command('npm', ['ci', '--include=dev'], checkout, env);
-    await command('npm', ['run', 'build'], checkout, { ...env, NODE_ENV: 'production' });
+    // The parts of the root "build" script, one by one, so that each is timed.
+    for (const part of BUILD_PARTS) {
+      phases.start(part);
+      await command('npm', ['run', part], checkout, { ...env, NODE_ENV: 'production' });
+    }
     const build = JSON.parse(await readFile(join(checkout, 'apps/api/dist/build-info.json')));
     if (!build.gitHash || !sha.startsWith(build.gitHash) || build.gitHash === 'unknown') throw new Error('Build SHA does not match tested checkout');
     await readFile(join(checkout, 'apps/web/.next/BUILD_ID'));
     evidence.checks.push('isolated-build-identity');
+    phases.start('db');
     await command('bash', ['scripts/setup-test-db.sh'], checkout, env);
     evidence.checks.push('isolated-db-migrations');
+    phases.start('features');
     const featureInput = join(temporary, 'feature-input.json'), featureReport = join(temporary, 'feature-report.json');
     await writeFile(featureInput, JSON.stringify({ sha, files: change.files }));
     await command(process.execPath, ['scripts/ci/feature-checks.mjs', '--files', featureInput, '--report', featureReport], checkout, env, { timeoutMs: featureTimeoutMs });
     evidence.features = JSON.parse(await readFile(featureReport));
     evidence.checks.push('selected-feature-tests');
+    phases.start('app');
     api = spawn(process.execPath, ['apps/api/dist/server.js'], { cwd: checkout, env, stdio: 'inherit', detached: true });
     const apiURL = `http://127.0.0.1:${apiPort}`;
     const health = await (await waitFor(`${apiURL}/health`, api, controller.signal)).json();
@@ -164,6 +177,7 @@ export async function main(sha, { output = resolve(root, 'logs/dev-checks.json')
     const page = await waitFor(`http://127.0.0.1:${webPort}`, web, controller.signal);
     if (!(page.headers.get('content-type') || '').includes('text/html') || !(await page.text()).includes('<html')) throw new Error('Built web did not serve HTML');
     evidence.checks.push('built-web-startup-html');
+    phases.start('e2e');
     evidence.selectedE2E = await runSelectedE2E(evidence.features.selection.e2e, { checkout, env, apiURL, webURL: `http://127.0.0.1:${webPort}`, sha, buildHash: build.gitHash, signal: controller.signal, reportDir: temporary });
     if (evidence.selectedE2E.length) evidence.checks.push('selected-functional-e2e');
     controller.signal.throwIfAborted();
@@ -171,6 +185,7 @@ export async function main(sha, { output = resolve(root, 'logs/dev-checks.json')
     delete evidence.error;
   } catch (error) { const failure = controller.signal.aborted ? controller.signal.reason : error; evidence.error = failure.message; throw failure; }
   finally {
+    phases.start('cleanup');
     const cleanupErrors = [];
     const cleanup = async action => { try { await action(); } catch (error) { cleanupErrors.push(error.message); evidence.status = 'failed'; } };
     await cleanup(() => stopGroup(web)); await cleanup(() => stopGroup(api));
@@ -179,6 +194,7 @@ export async function main(sha, { output = resolve(root, 'logs/dev-checks.json')
     if (admin) await cleanup(() => admin.end());
     if (temporary) await cleanup(() => rm(temporary, { recursive: true, force: true }));
     if (cleanupErrors.length) evidence.cleanupErrors = cleanupErrors;
+    phases.end();
     evidence.finishedAt = new Date().toISOString();
     await atomicEvidence(output, evidence);
     process.removeListener('SIGTERM', onTerm); process.removeListener('SIGINT', onInt);

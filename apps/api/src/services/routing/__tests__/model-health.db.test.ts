@@ -24,6 +24,7 @@ import { getModelHealth, refreshModelHealth } from '../model-health';
     });
 
     test('끊은 호출이 아무리 늦거나 많아도 판정을 바꾸지 않는다', async () => {
+        const limits = { minSamples: 10, errorRate: 0.5, ttftP90Ms: 30_000 };
         await add(mixed, 4, { ttft: 1000, finish: 'stop' });
         await add(mixed, 1, { ttft: 1000 });
         await add(mixed, 5, { error: 'http_503' });
@@ -33,7 +34,7 @@ import { getModelHealth, refreshModelHealth } from '../model-health';
         await refreshModelHealth();
         const stats = getModelHealth(mixed);
         expect(stats).toEqual({ samples: 10, errors: 5, ttftP90Ms: 1000, totalP50Ms: 2000 });
-        expect(judgeHealth(stats)).toMatchObject({ verdict: 'unhealthy' });
-        expect(judgeHealth(getModelHealth(cutOnly)).verdict).toBe('unknown');
+        expect(judgeHealth(stats, limits)).toMatchObject({ verdict: 'unhealthy' });
+        expect(judgeHealth(getModelHealth(cutOnly), limits).verdict).toBe('unknown');
     });
 });
