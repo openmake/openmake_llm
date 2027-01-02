@@ -246,7 +246,7 @@ describe('경로 인자 — 갈 곳', () => {
     });
 
     it('끊겨서 다시 띄운 서버로 재시도할 때도 다시 본다', async () => {
-        addMine('repo', { outside: true, reply: () => ({ content: [{ type: 'text', text: 'Not connected' }], isError: true }) });
+        addMine('repo', { outside: true, reply: () => ({ content: [{ type: 'text', text: 'Not connected' }], isError: true, connectionLost: 'safe' }) });
         ensureUserServers.mockImplementation(async () => { addMine('repo', { outside: false }); });
         const r = await direct('repo', { path: '/docs/readme.md' });
         expect(r.isError).toBe(true);

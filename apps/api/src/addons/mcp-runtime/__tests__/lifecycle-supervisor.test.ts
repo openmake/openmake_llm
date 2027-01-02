@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { MCPLifecycleSupervisor } from '../lifecycle-supervisor';
 import { releaseClock } from '../release-clock';
 import { UserMCPPool } from '../user-pool';
@@ -66,6 +67,50 @@ const mkRow = (overrides: Record<string, unknown>) => ({
 });
 
 describe('MCPLifecycleSupervisor', () => {
+    test('끝나지 않는 시작을 되풀이해 기다리다 그만두어도 걸어 둔 것이 남지 않고, 시작은 하나로 이어진다', async () => {
+        const repo = mkRepo();
+        repo.listUserServers.mockResolvedValue([mkRow({ id: 's-hang' })]);
+        repo.getServerById.mockImplementation(async (id: string) => mkRow({ id }));
+        const { factory } = mkClientFactory();
+        let finish = (): void => undefined;
+        factory.mockImplementation(() => ({
+            connect: jest.fn(() => new Promise<void>((r) => { finish = r; })), disconnect: jest.fn().mockResolvedValue(undefined),
+            listTools: jest.fn().mockResolvedValue({ tools: [] }), on: jest.fn(), getPid: jest.fn().mockReturnValue(MOCK_PID),
+            getTools: () => [], getStatus: () => ({ status: 'connected' }),
+        }));
+        const userPool = new UserMCPPool();
+        const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
+        const spawnOf = () => [...(sv as unknown as { inFlightSpawns: Map<string, { waiters: Set<unknown>; done: Promise<unknown> }> }).inFlightSpawns.values()][0];
+        const wait = (signal?: AbortSignal) => sv.ensureUserServers('u-1', 'tool-call', { signal });
+        const settle = () => new Promise((r) => setTimeout(r, 5));
+
+        const first = new AbortController();
+        const begun = wait(first.signal);
+        await settle();
+        const spawn = spawnOf();
+        const attached = jest.spyOn(spawn.done, 'then');
+        expect(spawn.waiters.size).toBe(1);
+        first.abort();
+        await begun;
+        for (let i = 0; i < 20; i++) {
+            const stop = new AbortController();
+            const waiting = wait(stop.signal);
+            await settle();
+            expect(spawn.waiters.size).toBe(1);
+            stop.abort();
+            await waiting;
+            expect(getEventListeners(stop.signal, 'abort')).toHaveLength(0);
+        }
+        expect([spawn.waiters.size, attached.mock.calls.length, factory.mock.calls.length, spawnOf() === spawn]).toEqual([0, 0, 1, true]);
+
+        const live = new AbortController();
+        const last = wait(live.signal);
+        await settle();
+        finish();
+        await last;
+        expect([userPool.get('u-1', 's-hang') !== undefined, spawn.waiters.size, getEventListeners(live.signal, 'abort').length]).toEqual([true, 0, 0]);
+    });
+
 
     test('safeSpawn: 같은 서버 동시 spawn 은 1회만 기동하고 같은 client 를 돌려준다 (설치 직후 spawn + ensureUserServers 경합)', async () => {
         const userPool = new UserMCPPool();
@@ -325,6 +370,21 @@ describe('MCPLifecycleSupervisor', () => {
         expect(userPool.has('u-1', 's-chat')).toBe(true);
         expect(userPool.has('u-1', 's-session')).toBe(true);
         expect(userPool.has('u-1', 's-off')).toBe(false);
+    });
+
+    test('ensureUserServers: 넘겨받은 번호 뒤에 해제한 서버는 띄우지 않고 나머지는 띄운다', async () => {
+        const userPool = new UserMCPPool();
+        const repo = mkRepo();
+        repo.listUserServers.mockResolvedValue([mkRow({ id: 's-gone' }), mkRow({ id: 's-kept' })]);
+        repo.getServerById.mockImplementation(async (id: string) => mkRow({ id }));
+        const { factory } = mkClientFactory();
+        const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
+        const since = releaseClock.now();
+        await sv.killUserServer('u-1', 's-gone');
+
+        await sv.ensureUserServers('u-1', 'tool-retry', { since });
+
+        expect([userPool.has('u-1', 's-gone'), userPool.has('u-1', 's-kept')]).toEqual([false, true]);
     });
 
     test('onChatEnd: per_chat 서버만 kill', async () => {

@@ -16,6 +16,31 @@ export interface Spawn {
     done: Promise<ExternalMCPClient>;
     startedAt: string;
     since: number;
+    /** 끝나기를 기다리는 쪽 — `done` 에는 처음 한 번만 붙고, 기다리는 쪽은 여기서 들고 난다 */
+    waiters: Set<() => void>;
+}
+
+/** 시작 하나에 완료 통지를 하나만 단다 — 기다리는 쪽이 늘어도 `done` 에는 더 붙지 않는다 */
+export function trackSpawn(start: Omit<Spawn, 'waiters'>): Spawn {
+    const spawn: Spawn = { ...start, waiters: new Set() };
+    void spawn.done
+        .catch((e) => logger.warn(`spawn 실패 u=${spawn.userId} s=${spawn.serverId}: ${e}`))
+        .then(() => { for (const end of [...spawn.waiters]) end(); });
+    return spawn;
+}
+
+/** 모두 끝나면(실패도) 돌아온다. `signal` 이 끊기면 기다리기를 그만두고 걸어 둔 것을 걷는다 — 시작은 그대로 이어진다 */
+export async function waitForSpawns(spawns: ReadonlyArray<Spawn | null>, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
+    await Promise.all(spawns.map((spawn) => spawn && new Promise<void>((resolve) => {
+        const end = (): void => {
+            spawn.waiters.delete(end);
+            signal?.removeEventListener('abort', end);
+            resolve();
+        };
+        spawn.waiters.add(end);
+        signal?.addEventListener('abort', end, { once: true });
+    })));
 }
 
 export async function closeQuietly(client: ExternalMCPClient | null): Promise<void> {

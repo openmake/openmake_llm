@@ -160,6 +160,11 @@ export interface MCPToolResult {
     /** 에러 발생 여부 (true이면 content에 에러 메시지 포함) */
     isError?: boolean;
     /**
+     * 외부 서버와의 연결이 끊긴 실패(내부 전용 — 외부 도구 실행기가 읽는다). `safe` 는 요청을 보내지 못했거나 읽기 전용 도구라
+     * 다시 불러도 된다, `unknown` 은 이미 실행됐을 수 있어 다시 보내지 않는다.
+     */
+    connectionLost?: 'safe' | 'unknown';
+    /**
      * 실패 분류 — `ToolRouter.executeTool` 의 fail() 이 `classifyToolError` 결과를 실어 보내는
      * **내부 전용** 필드. 도구 호출 감사(`auditToolCall`)가 읽어 `audit_logs.details` 에 남긴 뒤
      * 응답에서 제거하므로, 도구 소비자(LLM 루프)에게는 노출되지 않는다.

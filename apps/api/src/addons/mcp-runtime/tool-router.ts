@@ -1,7 +1,5 @@
 /**
- * ============================================================
  * ToolRouter - 통합 도구 레지스트리 및 라우터
- * ============================================================
  *
  * 내장 도구(builtInTools)와 외부 MCP 서버 도구를 하나의 인터페이스로 통합합니다.
  * 도구 이름의 네임스페이스(::)를 기반으로 내장/외부 도구를 자동 라우팅합니다.
@@ -40,10 +38,11 @@ import { createLogger } from '../../utils/logger';
 import { MCP_EXTERNAL_TOOL_LIMITS } from '../../config/timeouts';
 import { assertDestination, callWithDeadline, plainTimer } from './external-call';
 import { hasConnectedOwnServer } from './own-server';
+import { ServerStillStartingError, waitForUserPool, type PoolWait } from './pool-wait';
+import { releaseClock } from './release-clock';
 import { noOwnServerMessage } from './server-name';
 import { toLLMTool, type LLMTool } from './tool-schema';
 import { inputAwareTimer } from './elicitation-bridge';
-import { isConnectionDeathError } from '../../tool-contract/tool-error-classifier';
 import { isToolCircuitOpen } from '../../tool-contract/tool-health';
 import type { UserMCPPool } from './user-pool';
 import type { ExternalMCPClient } from './external-client';
@@ -53,11 +52,6 @@ import { parallelBatch } from '../../workflow/graph-engine';
 import { MCP_TOOL_REFRESH_CONCURRENCY } from '../../config/runtime-limits';
 
 const logger = createLogger('ToolRouter');
-
-/** 도구 결과의 텍스트 본문 — 오류 분류용 */
-function resultText(result: MCPToolResult): string {
-    return (result.content ?? []).map((c) => ('text' in c && typeof c.text === 'string' ? c.text : '')).join('\n');
-}
 
 /**
  * 외부 도구 실행기 함수 타입
@@ -268,14 +262,9 @@ export class ToolRouter implements ExternalToolDispatch {
         return { names, servers: [...servers.values()] };
     }
 
-    /** 사용자 MCP 풀 보장 — supervisor 가 없으면(부팅 전·테스트) no-op, 실패는 도구 실패로 이어지게 삼킨다 */
-    async ensureUserPool(userId: string, reason: string): Promise<void> {
-        const { getLifecycleSupervisor } = await import('./lifecycle-supervisor');
-        try {
-            await getLifecycleSupervisor()?.ensureUserServers(userId, reason);
-        } catch (e) {
-            logger.warn(`사용자 MCP 풀 보장 실패 u=${userId} (${reason}): ${e instanceof Error ? e.message : String(e)}`);
-        }
+    /** 사용자 MCP 풀 보장 — 도구 실행 시간 제한과 signal 까지만 기다린다(pool-wait). `since` 뒤에 해제한 서버는 띄우지 않는다 */
+    ensureUserPool(userId: string, reason: string, since: number, signal?: AbortSignal): Promise<PoolWait> {
+        return waitForUserPool(userId, reason, since, signal);
     }
 
     /**
@@ -300,13 +289,15 @@ export class ToolRouter implements ExternalToolDispatch {
      * `mcp__` 표기에 후보가 없으면 사용자 풀을 한 번 보장하고 다시 본다(재시작 직후 풀이 비어 있는 경우).
      * `::` 표기는 실제 이름일 수 있어 보장하지 않는다 — 끊긴 서버 복구는 `execute` 가 맡는다(중복 기동 방지).
      * @param opts.startServers false 면 보장하지 않고 지금 떠 있는 서버로만 푼다
+     * @param opts.signal 끊기면 더 기다리지 않고 떠 있는 서버로 푼다
      */
-    async resolveToolName(name: string, userId?: string, opts?: { startServers?: boolean }): Promise<string | undefined> {
+    async resolveToolName(name: string, userId?: string, opts?: { startServers?: boolean; signal?: AbortSignal }): Promise<string | undefined> {
         if (!looksLikeToolAlias(name, MCP_NAMESPACE_SEPARATOR) || this.externalTools.has(name)) return undefined;
         const resolve = async () => {
             const ctx = await this.aliasContextFor(userId);
             return resolveToolNameAlias(name, ctx.names, MCP_NAMESPACE_SEPARATOR, ctx.servers);
         };
+        const since = releaseClock.now();
         let r = await resolve();
         if (userId && opts?.startServers !== false && !name.includes(MCP_NAMESPACE_SEPARATOR)) {
             const recordKey = `${userId}\u0000${name}`;
@@ -320,11 +311,11 @@ export class ToolRouter implements ExternalToolDispatch {
             // 보장 뒤에도 계속 불확실했던 별칭은 간격 안에서는 다시 보장하지 않는다.
             const noCandidate = !r.resolved && !r.ambiguous;
             if (noCandidate || (r.uncertain && !this.aliasUncertainAt.has(recordKey))) {
-                await this.ensureUserPool(userId, 'tool-alias');
+                const wait = await this.ensureUserPool(userId, 'tool-alias', since, opts?.signal);
                 r = await resolve();
                 // 기록은 보장이 끝난 뒤, 결과가 여전히 불확실할 때만 남긴다
-                if (r.uncertain) this.aliasUncertainAt.set(recordKey, Date.now());
-                else this.aliasUncertainAt.delete(recordKey);
+                if (r.uncertain && wait === 'ready') this.aliasUncertainAt.set(recordKey, Date.now());
+                else if (!r.uncertain) this.aliasUncertainAt.delete(recordKey);
             } else if (r.resolved && !r.uncertain) {
                 this.aliasUncertainAt.delete(recordKey);
             }
@@ -346,7 +337,7 @@ export class ToolRouter implements ExternalToolDispatch {
      * 디스패처(`resolveAlias`)와 같은 해석(`resolveToolName`)이라, 인자 깊이 검사·감사가 실제로 실행될 이름을 본다(2026-12-19).
      * 해석할 것이 없거나 실패하면 원래 이름(fail-open — 디스패처가 종전대로 not-found 를 낸다).
      */
-    async resolveExecutionName(name: string, userId?: string, opts?: { startServers?: boolean }): Promise<string> {
+    async resolveExecutionName(name: string, userId?: string, opts?: { startServers?: boolean; signal?: AbortSignal }): Promise<string> {
         if (getBuiltInTools().some((d: MCPToolDefinition) => d.tool.name === name)) return name;
         try {
             return (await this.resolveToolName(name, userId, opts)) ?? name;
@@ -360,8 +351,8 @@ export class ToolRouter implements ExternalToolDispatch {
      * 이 호출이 부를 이름 — 위와 같은 해석이되, 이름을 풀기 전에도 거절이 정해진 호출(내부 전용 문맥)이면 이름을 풀려고
      * 쉬던 서버를 띄우지 않는다. 거절과 그 글은 디스패처가 맡는다.
      */
-    nameForCall(name: string, args: Record<string, unknown>, context: UserContext): Promise<string> {
-        return this.resolveExecutionName(name, context.userId != null ? String(context.userId) : undefined, { startServers: !refusedBeforeCall(name, args, context) });
+    nameForCall(name: string, args: Record<string, unknown>, context: UserContext, signal?: AbortSignal): Promise<string> {
+        return this.resolveExecutionName(name, context.userId != null ? String(context.userId) : undefined, { startServers: !refusedBeforeCall(name, args, context), signal });
     }
 
     /**
@@ -393,14 +384,12 @@ export class ToolRouter implements ExternalToolDispatch {
      * 승인을 거친 호출은 같은 이름의 전역 도구가 있어도 풀을 보장하고, 내 서버가 있으면 ownOnly 로 답한다(전역으로 넘어가지 않는다) —
      * 승인 때 전역 서버로 정한 호출만 그대로 전역으로 간다.
      */
-    private async userTarget(name: string, userId: string, to: Pick<ToolCallOptions, 'target' | 'bindServer'> = {}) {
+    private async userTarget(name: string, userId: string, to: Pick<ToolCallOptions, 'target' | 'bindServer'> = {}, since: number, signal?: AbortSignal) {
         const own = to.target ? to.target.serverId !== this.externalTools.get(name)?.serverId : !!to.bindServer;
         const { getUserMCPPool } = await import('./user-pool');
         const pool = getUserMCPPool();
-        // 네임스페이스 이름은 `displayName::tool` 인데 풀은 serverId(mcp_*) 로 키된다.
-        // split[0](displayName) 직접 조회는 항상 실패하므로(서버명 충돌 시 suffix 도
-        // 붙음), collectUserPoolTools 로 전체 네임스페이스 이름을 매칭해 entry 의
-        // 실제 serverId + originalToolName 으로 호출한다.
+        // 네임스페이스 이름은 `displayName::tool`(충돌 시 suffix 도 붙음)인데 풀은 serverId(mcp_*) 로 키된다.
+        // collectUserPoolTools 로 전체 이름을 매칭해 entry 의 실제 serverId + originalToolName 으로 호출한다.
         const find = () => {
             const entry = collectUserPoolTools(pool, userId).find(e => e.tool.name === name);
             const client = entry ? pool.get(userId, entry.serverId) : undefined;
@@ -412,8 +401,10 @@ export class ToolRouter implements ExternalToolDispatch {
             target = undefined;
         }
         if (!target && (own || !this.externalTools.has(name))) {
-            await this.ensureUserPool(userId, 'tool-call');
+            const wait = await this.ensureUserPool(userId, 'tool-call', since, signal);
+            if (wait === 'aborted') throw new Error(`외부 도구 호출이 중단되었습니다: ${name}`);
             target = find();
+            if (!target && wait === 'expired') throw new ServerStillStartingError(name);
         }
         const ownOnly = own && !target && await hasConnectedOwnServer(userId, serverOfToolName(name) ?? '', name);
         return { pool, find, target, ownOnly };
@@ -426,7 +417,7 @@ export class ToolRouter implements ExternalToolDispatch {
      */
     async destinationOf(name: string, args: Record<string, unknown>, context?: UserContext, signal?: AbortSignal, to?: Pick<ToolCallOptions, 'target' | 'bindServer'>): Promise<{ serverId: string; outsideHost: () => boolean } | undefined> {
         if (signal?.aborted || !name.includes(MCP_NAMESPACE_SEPARATOR) || refusedBeforeCall(name, args, context)) return undefined;
-        const { target, ownOnly } = context?.userId ? await this.userTarget(name, String(context.userId), to) : {};
+        const { target, ownOnly } = context?.userId ? await this.userTarget(name, String(context.userId), to, releaseClock.now(), signal) : {};
         if (ownOnly || (!target && to?.bindServer && !to.target)) return undefined;
         if (target) return { serverId: target.entry.serverId, outsideHost: () => target.client.runsOutsideHost?.() ?? false };
         const shared = this.externalTools.get(name);
@@ -439,11 +430,14 @@ export class ToolRouter implements ExternalToolDispatch {
      */
     boundCall(name: string, args: Record<string, unknown>, context: UserContext, callOpts?: ToolCallOptions) {
         const opts: ToolCallOptions = { ...callOpts, nameResolved: true };
+        let waited: unknown; // 갈 곳을 보다가 기다림이 끝났으면 실행은 다시 기다리지 않고 그 까닭으로 끝낸다
         return {
-            exec: (n: string, a: Record<string, unknown>, ctx: UserContext, execOpts?: ToolCallOptions): Promise<MCPToolResult> =>
-                this.executeTool(n, a, ctx, { ...opts, ...execOpts }),
+            exec: (n: string, a: Record<string, unknown>, ctx: UserContext, execOpts?: ToolCallOptions): Promise<MCPToolResult> => (waited
+                ? dispatchTool(n, a, ctx, { builtInTools: getBuiltInTools, external: { knownToolNames: async () => [], execute: () => Promise.reject(waited) } }, opts)
+                : this.executeTool(n, a, ctx, { ...opts, ...execOpts })),
             pathArgsAsIs: async (): Promise<boolean> => {
-                const dest = await this.destinationOf(name, args, context, opts.signal, opts);
+                const dest = await this.destinationOf(name, args, context, opts.signal, opts).catch((e: unknown) => { if (e instanceof ServerStillStartingError) waited = e; else throw e; });
+                if (waited) return true; // 어느 서버로도 보내지 않는다 — 경로 검사의 거절이 이 까닭을 가리지 않게 한다
                 if (!dest) return false;
                 opts.target ??= { serverId: dest.serverId, toolName: name };
                 return dest.outsideHost();
@@ -463,7 +457,8 @@ export class ToolRouter implements ExternalToolDispatch {
         if (context?.userId) {
             const userId = String(context.userId);
             const bind = !!opts?.bindServer && !opts.target;
-            const { pool, find: findTarget, target, ownOnly } = await this.userTarget(name, userId, opts);
+            const since = releaseClock.now(); // 첫 호출 전의 해제 번호 — 재시도까지 들고 간다
+            const { pool, find: findTarget, target, ownOnly } = await this.userTarget(name, userId, opts, since, opts?.signal);
             if (ownOnly) return undefined;
             if (bind && target) opts = { ...opts, target: { serverId: target.entry.serverId, toolName: name } };
             // 서버가 사용자 입력을 기다리는 동안(elicitation, F13.10)은 마감을 다시 건다
@@ -476,11 +471,14 @@ export class ToolRouter implements ExternalToolDispatch {
             if (target) {
                 try {
                     let result = await callTarget(target);
-                    // 종료 감지보다 호출이 먼저 닿은 경우 — 빼고 새로 띄워 같은 서버로 1회만 재시도한다. 중단된 요청은 재시도하지 않는다.
-                    if (result?.isError && !opts?.signal?.aborted && isConnectionDeathError(resultText(result))) {
-                        logger.warn(`사용자 MCP 연결 끊김 — 재기동 후 재시도: ${name}`);
+                    // 종료 감지보다 호출이 먼저 닿은 경우 — 빼고, 다시 불러도 되는 호출이면 새로 띄워 같은 서버로 1회만 재시도한다.
+                    // 이미 실행됐을 수 있는 호출과 중단된 요청은 재시도하지 않는다.
+                    if (result?.connectionLost && !opts?.signal?.aborted) {
+                        logger.warn(`사용자 MCP 연결 끊김 — ${result.connectionLost === 'safe' ? '재기동 후 재시도' : '결과를 몰라 다시 부르지 않음'}: ${name}`);
                         await pool.remove(userId, target.entry.serverId, target.client);
-                        await this.ensureUserPool(userId, 'tool-retry');
+                        if (result.connectionLost === 'unknown') return result;
+                        // 부르는 사이 사용자가 해제했으면 다시 띄우지 않는다 — 그 뒤에 스스로 다시 연결해 둔 것이 있을 때만 쓴다
+                        if (releaseClock.isCurrent(target.entry.serverId, since)) await this.ensureUserPool(userId, 'tool-retry', since, opts?.signal);
                         const retry = findTarget();
                         if (retry && (bind || retry.entry.serverId === target.entry.serverId)) result = await callTarget(retry);
                     }

@@ -7,6 +7,7 @@
  *
  * @module tool-contract/canonical-tool-name
  */
+import { MCP_EXTERNAL_TOOL_LIMITS } from '../config/timeouts';
 import type { ToolCallServer, ToolRuntime } from '../runtime-ports/tool-runtime';
 import { MCP_NAMESPACE_SEPARATOR, type UserContext } from './types';
 import { createLogger } from '../utils/logger';
@@ -19,15 +20,19 @@ export interface ApprovalServer { serverId: string | null; serverName: string }
 /**
  * 호출들의 이름을 제자리에서 정본으로 바꾼다. 풀 것이 없는 이름(내장 도구·이미 정본·모르는 이름)은 그대로다.
  * 해석에 실패해도 원래 이름으로 진행한다 — 별칭 꼴은 승인 판정이 외부 도구로 본다(config/tool-policy isThirdPartyTool).
+ * signal 이 끊기면 서버를 더 기다리지 않고 지금 아는 이름으로 푼다.
  * 내부 전용 문맥이면 이름을 풀려고 쉬던 서버를 띄우지 않는다(외부 도구를 어차피 실행하지 않는다).
  */
 export async function canonicalizeToolNames(
-    runtime: Pick<ToolRuntime, 'resolveCallName'>, context: Pick<UserContext, 'userId' | 'egressInternalOnly'>, calls: ReadonlyArray<{ name: string }>,
+    runtime: Pick<ToolRuntime, 'resolveCallName'>, context: Pick<UserContext, 'userId' | 'egressInternalOnly'>, calls: ReadonlyArray<{ name: string }>, signal?: AbortSignal,
 ): Promise<void> {
-    if (!runtime.resolveCallName) return;
+    if (!runtime.resolveCallName || calls.length === 0) return;
+    // 이름마다 따로 기다리면 부른 수만큼 길어진다 — 한 응답의 이름들은 도구 실행 시간 제한 하나를 함께 쓴다
+    const limit = AbortSignal.timeout(MCP_EXTERNAL_TOOL_LIMITS.EXECUTION_TIMEOUT_MS);
+    const until = signal ? AbortSignal.any([signal, limit]) : limit;
     for (const call of calls) {
         try {
-            call.name = await runtime.resolveCallName(String(context.userId), call.name, { startServers: context.egressInternalOnly !== true });
+            call.name = await runtime.resolveCallName(String(context.userId), call.name, { startServers: context.egressInternalOnly !== true, signal: until });
         } catch (e) {
             logger.warn(`도구 이름 정본화 실패 — 원래 이름으로 판정한다 [${call.name}]: ${e instanceof Error ? e.message : String(e)}`);
         }

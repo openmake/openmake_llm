@@ -19,6 +19,7 @@ const logger = createLogger('ExternalMCP');
 export interface SDKTool {
     name: string;
     description?: string;
+    annotations?: { readOnlyHint?: unknown };
     inputSchema?: {
         type: string;
         properties?: Record<string, unknown>;

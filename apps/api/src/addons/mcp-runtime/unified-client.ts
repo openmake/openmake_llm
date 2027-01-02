@@ -120,7 +120,7 @@ export class UnifiedMCPClient {
         // 실제 외부 도구 이름이 남는다(종전: 별칭이 내장 도구로 기록). 푸는 것은 여기 한 번이고, 풀 것이 없었어도 이 이름을 끝까지 쓴다.
         // 검사 깊이는 받은 이름의 꼴로 정한다(별칭은 풀렸는지와 상관없이 외부 도구로 본다).
         // 도구 루프가 앞에서 이미 풀어 승인까지 판정한 이름이면 그대로 쓴다.
-        const name = callOpts?.nameResolved ? toolName : await this.toolRouter.nameForCall(toolName, args, context);
+        const name = callOpts?.nameResolved ? toolName : await this.toolRouter.nameForCall(toolName, args, context, callOpts?.signal);
         const { exec, pathArgsAsIs } = this.toolRouter.boundCall(name, args, context, callOpts);
         return executeToolSecurely(exec, name, args, context, { deepArgScan: looksLikeToolAlias(toolName, MCP_NAMESPACE_SEPARATOR), pathArgsAsIs });
     }

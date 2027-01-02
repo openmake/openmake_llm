@@ -39,6 +39,7 @@ import { createPinnedFetch, resolveOutboundUrl } from '../../security/ssrf-guard
 import { MCP_EXTERNAL_TOOL_LIMITS } from '../../config/timeouts';
 import { MCP_ELICITATION_ENABLED, MCP_IDEMPOTENCY_META_KEY } from '../../config/runtime-limits';
 import { getToolCallIdempotencyKey } from '../../utils/tool-call-context';
+import { unknownOutcomeNotice } from './call-outcome-prompt';
 import { dropHiddenArgs, sdkResultToMCPToolResult, sdkToolToMCPTool, type SDKCallToolResult, type SDKTool } from './tool-schema';
 import { offloadMediaBlocks } from './media-content';
 import { ElicitationCallTracker } from './elicitation-bridge';
@@ -79,6 +80,10 @@ export class ExternalMCPClient extends EventEmitter {
     private status: MCPConnectionStatus['status'] = 'disconnected';
     /** 검색된 도구 목록 (MCPTool 형식) */
     private discoveredTools: MCPTool[] = [];
+    /** 서버가 읽기 전용(annotations.readOnlyHint)이라고 밝힌 도구 — 밝히지 않으면 쓰기로 본다 */
+    private readOnlyTools = new Set<string>();
+    /** 지금까지 전송을 시작한 도구 호출 수 */
+    private callsSent = 0;
     /** 마지막 에러 메시지 */
     private lastError: string | undefined;
     private readonly signIn = new SignInBlock();
@@ -134,6 +139,7 @@ export class ExternalMCPClient extends EventEmitter {
             this.outsideHost = false;
             this.stderrTail = '';
             this.transport = await this.createTransport();
+            this.countSentCalls(this.transport);
             // 전송을 준비하는 사이 disconnect() 됐다 — 서버를 띄우지 않는다
             if ((this.status as string) === 'disconnected') throw new Error('연결을 시작하는 중에 닫혔습니다');
             this.captureStderr(this.transport);
@@ -175,7 +181,7 @@ export class ExternalMCPClient extends EventEmitter {
 
             // 도구 목록 검색
             const toolsResult = await this.client.listTools();
-            this.discoveredTools = (toolsResult.tools || []).map((t: SDKTool) => sdkToolToMCPTool(t));
+            this.setTools(toolsResult.tools || []);
             this.toolsRefreshedAt = Date.now();
 
             this.status = 'connected';
@@ -255,10 +261,26 @@ export class ExternalMCPClient extends EventEmitter {
         return [...this.discoveredTools];
     }
 
+    private setTools(tools: SDKTool[]): void {
+        this.discoveredTools = tools.map((t) => sdkToolToMCPTool(t));
+        this.readOnlyTools = new Set(tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name));
+    }
+
+    /** 도구 호출이 전송으로 넘어갔는지 센다 — 넘어가지 않은 호출은 서버가 실행했을 수 없다 */
+    private countSentCalls(transport: TransportInstance): void {
+        const t = transport as { send?: (message: unknown, options?: unknown) => Promise<void> };
+        const send = t.send?.bind(transport);
+        if (!send) return;
+        t.send = (message, options) => {
+            if ([message].flat().some((m) => (m as { method?: unknown } | null)?.method === 'tools/call')) this.callsSent++;
+            return send(message, options);
+        };
+    }
+
     /** 도구 목록 교체 + 'tools_changed' 발행(F13.12). 스냅샷(getTools 복사본)을 쥔 호출자는 영향 없음. */
     private applyTools(tools: SDKTool[], source: 'list_changed' | 'stale'): void {
         const before = this.discoveredTools.map((t) => t.name).join(',');
-        this.discoveredTools = tools.map((t) => sdkToolToMCPTool(t));
+        this.setTools(tools);
         this.toolsRefreshedAt = Date.now();
         const after = this.discoveredTools.map((t) => t.name).join(',');
         if (before !== after || source === 'list_changed') {
@@ -312,6 +334,7 @@ export class ExternalMCPClient extends EventEmitter {
             return {
                 content: [{ type: 'text', text: `서버 "${this.config.name}"에 연결되어 있지 않습니다.` }],
                 isError: true,
+                connectionLost: 'safe',
             };
         }
         this.lastUsedAt = Date.now();
@@ -324,6 +347,9 @@ export class ExternalMCPClient extends EventEmitter {
         }
 
         args = dropHiddenArgs(args, `${this.config.name}::${name}`);
+        // 연결이 끊기면 도구 목록도 비워지므로 부르기 전에 본다
+        const readOnly = this.readOnlyTools.has(name);
+        const sentBefore = this.callsSent;
 
         try {
             const client = this.client;
@@ -348,6 +374,10 @@ export class ExternalMCPClient extends EventEmitter {
             if (isConnectionDeathError(message)) {
                 this.status = 'error';
                 this.lastError = message;
+                const connectionLost = readOnly || this.callsSent === sentBefore ? 'safe' : 'unknown';
+                logger.warn(`"${this.config.name}" 호출 중 연결 끊김(${name}, ${connectionLost}): ${message}`);
+                if (connectionLost === 'unknown') return { content: [{ type: 'text', text: unknownOutcomeNotice(`${this.config.name}::${name}`, message) }], isError: true, connectionLost };
+                return { content: [{ type: 'text', text: `도구 실행 오류 (${this.config.name}::${name}): ${message}` }], isError: true, connectionLost };
             }
             return {
                 content: [{ type: 'text', text: `도구 실행 오류 (${this.config.name}::${name}): ${message}` }],
