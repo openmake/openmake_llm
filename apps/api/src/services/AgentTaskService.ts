@@ -439,7 +439,7 @@ export class AgentTaskService {
                 const overLimit = pastLimitAfterTurn(totalTokens, budgetTokens(), !!finalTurnReason || gate.beforeFinal);
 
                 // 도구 호출 정리(마무리 턴 차단·텍스트 도구 호출 승격·id 정리) — agent-task/turn-response.
-                const screened = await normalizeTurnToolCalls({ result, finalTurnReason, taskId, userCtx, turn, conversation, stepNumber, emitStep, sharedBrowser: !!taskRuntime?.usesSharedBrowser });
+                const screened = await normalizeTurnToolCalls({ result, finalTurnReason, taskId, userCtx, turn, conversation, stepNumber, emitStep, sharedBrowser: !!taskRuntime?.usesSharedBrowser, signal });
                 stepNumber = screened.stepNumber;
                 if (screened.skip) continue;
 

@@ -116,6 +116,14 @@ it('F. 삭제된 서버라 계속 불확실해도 풀 보장은 반복되지 않
     for (let i = 0; i < 5; i++) await r.executeTool(KEY, {}, USER);
     expect(ensureUserServers.mock.calls.length).toBeLessThanOrEqual(1);
 });
+it('F-2. 기다림이 끊긴 해석은 기억하지 않는다 — 다음 호출은 풀을 다시 보장한다', async () => {
+    add(fleet());
+    const r = new ToolRouter();
+    await r.resolveExecutionName(KEY, '3', { signal: AbortSignal.abort() });
+    expect(ensureUserServers).not.toHaveBeenCalled();
+    await r.resolveExecutionName(KEY, '3');
+    expect(ensureUserServers).toHaveBeenCalledTimes(1);
+});
 it('G. 사용자가 다르면 서로 막지 않는다', async () => {
     const r = new ToolRouter();
     add(fleet());

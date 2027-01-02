@@ -284,7 +284,7 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
             if (overBudget()) return stopAtBudget(result.content || '');
 
             // 노출 목록 대조·승인 판정·기록·실행이 모두 같은 이름을 보게 별칭부터 실제 이름으로 바꾼다
-            await canonicalizeToolNames(mcp, p.userCtx, (result.tool_calls ?? []).map((tc) => tc.function));
+            await canonicalizeToolNames(mcp, p.userCtx, (result.tool_calls ?? []).map((tc) => tc.function), p.signal);
             conversation.push({
                 role: 'assistant',
                 content: result.content,

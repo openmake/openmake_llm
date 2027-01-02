@@ -133,9 +133,9 @@ export interface ToolRuntime {
     /**
      * 모델이 부른 이름이 실제로 실행될 이름 — 별칭이면 이 사용자의 도구 이름으로 풀고, 풀 것이 없으면 입력 그대로다. 승인 판정·기록이
      * 실행과 같은 이름을 보게 도구 루프가 판정 전에 부른다(tool-contract/canonical-tool-name). 선택 — 별칭이 없는 런타임에는 없다.
-     * startServers 가 false 면 쉬던 서버를 띄우지 않고 지금 아는 이름으로만 푼다.
+     * startServers 가 false 면 쉬던 서버를 띄우지 않고 지금 아는 이름으로만 푼다. signal 이 끊기면 서버를 더 기다리지 않는다.
      */
-    resolveCallName?(userId: string, name: string, opts?: { startServers?: boolean }): Promise<string>;
+    resolveCallName?(userId: string, name: string, opts?: { startServers?: boolean; signal?: AbortSignal }): Promise<string>;
     /**
      * 이 호출이 실제로 갈 외부 서버 — 실행 경로와 같은 순서(메타 도구의 서버 인자·사용자 서버 우선)로 찾는다. 승인을 판정하는 자리가 쓰고
      * (채팅 승인의 "이 대화에서 이 서버 계속 허용" 은 이 서버로 묶인다), 답을 executeTool 의 target 으로 넘긴다. 외부 서버 호출이 아니거나

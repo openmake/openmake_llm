@@ -12,6 +12,7 @@ import type { MCPToolDefinition, MCPToolHandler, MCPToolResult } from '../../too
 import { MCP_NAMESPACE_SEPARATOR } from '../../tool-contract/types';
 import { MCP_TOOL_LISTING } from '../../config/mcp-tool-listing';
 import { TOOL_NAME_SUGGEST } from '../../config/tool-name-suggest';
+import { ServerStillStartingError } from './pool-wait';
 import type { ToolRouter } from './tool-router';
 import { ambiguousServerMessage, findCallServer, noOwnServerMessage, pickServerName } from './server-name';
 import { formatToolDetail, formatToolListing, missingArgsHint, type ListedTool } from './tool-listing';
@@ -261,7 +262,8 @@ async function resolveUserClient(userId: string, server: string, opts?: Paramete
         const connected = () => { const c = pool.get(userId, own.id); return c?.getStatus().status === 'connected' ? c : undefined; };
         if (!connected()) {
             if (pool.has(userId, own.id)) await pool.remove(userId, own.id);
-            await router.ensureUserPool(userId, 'tool-call');
+            const wait = await router.ensureUserPool(userId, 'tool-call', opts.signal);
+            if (wait === 'expired' && !connected()) return failed(new ServerStillStartingError(server).message);
         }
         const client = opts.signal?.aborted ? undefined : connected();
         return client ?? failed(`서버가 연결되지 않아 도구를 실행하지 않았습니다: '${server}' — 같은 인자로 다시 호출하세요.`);

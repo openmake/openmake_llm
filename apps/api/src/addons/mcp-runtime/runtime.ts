@@ -101,7 +101,7 @@ export const mcpToolRuntime: ToolRuntime = {
         };
     },
 
-    resolveCallName(userId: string, name: string, opts?: { startServers?: boolean }): Promise<string> {
+    resolveCallName(userId: string, name: string, opts?: { startServers?: boolean; signal?: AbortSignal }): Promise<string> {
         return getUnifiedMCPClient().getToolRouter().resolveExecutionName(name, userId, opts);
     },
 

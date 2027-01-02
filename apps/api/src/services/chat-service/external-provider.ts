@@ -367,7 +367,7 @@ export async function runExternalStream(
                 break;
             }
 
-            await resolveToolCallNames(deps, result.toolCalls);
+            await resolveToolCallNames(deps, result.toolCalls, req.abortSignal);
             req.evalToolObserver?.onToolCalls(result.toolCalls.map((tc) => ({ name: tc.name, args: tc.args as Record<string, unknown> })), turn);
 
             // 사용자 확인 질문(ask_user): 도구를 실행하지 않고 질문을 답변 본문으로 흘려보낸 뒤 턴을 끝낸다 —
