@@ -32,10 +32,10 @@ export const FALLBACK_REASONING_ONLY_NOTICE =
 
 /**
  * 끊긴 답에서, 본문으로 확인되지 않은 글이 쓰다 만 추론일 수 있는가 — 그러면 답변으로 쓰지 않는다.
- * 추론을 켤지 정하지 않은 요청에서는 추론하지 않는 모델의 글도 닫는 태그가 오기 전까지 추론으로 받아 둔다. 그 글은 본문이다.
+ * 추론 태그를 실제로 받았으면 모델의 기본값과 상관없이 추론이다. 추론을 켤지 정하지 않은 요청에서는 추론하지 않는 모델의 글도 닫는 태그가 오기 전까지 추론으로 받아 둔다. 그 글은 본문이다.
  */
-export function cutTextMayBeReasoning(t: { enableThinking: boolean | undefined; serverReasoningField: boolean; model: string; providerId?: string }): boolean {
-    return t.serverReasoningField || t.enableThinking === true || !!t.providerId
+export function cutTextMayBeReasoning(t: { enableThinking: boolean | undefined; serverReasoningField: boolean; reasoningTag: boolean; model: string; providerId?: string }): boolean {
+    return t.serverReasoningField || t.reasoningTag || t.enableThinking === true || !!t.providerId
         || resolveLocalCapabilities(t.model, findLocalModel(t.model)?.probedCapabilities).thinking;
 }
 

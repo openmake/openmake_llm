@@ -2,7 +2,7 @@
  * 답이 끝나기 전에 끊긴 턴 — 실제 HTTP 상류의 조각이 실제 스트림 파서·공급자·도구 루프를 지나 저장 인자가 되기까지.
  * 쓰다 만 추론과 도구 인자는 본문이 되지 않는다. 막은 것: DB, 사용량 집계, 모델 선택 앞의 파이프라인(processMessage 는 그 끝의 스트림 호출만 한다).
  */
-process.env.LLM_STREAM_IDLE_TIMEOUT_MS = '150';
+process.env.LLM_STREAM_IDLE_TIMEOUT_MS = '250';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
@@ -78,13 +78,17 @@ const server = createServer((req, res) => {
 beforeAll(async () => { server.listen(0, '127.0.0.1'); await once(server, 'listening'); });
 afterAll(() => { server.closeAllConnections(); server.close(); });
 
-/** 한 턴 — 조각을 보낸 뒤 상류가 조용해지거나(stall), 조용한 채로 사용자가 중지한다(stop). both 는 시한과 중지가 함께 온다. */
-async function turn(received: string, how: 'stall' | 'stop' | 'both' | 'done', thinkingMode?: boolean) {
+type How = 'stall' | 'stop' | 'stall-then-stop' | 'done';
+/**
+ * 한 턴 — 조각을 보낸 뒤 상류가 조용해진다. stop 은 사용자가 먼저 중지하고 공급자가 늦게 멈추는 사이 시한이 지난다.
+ * stall-then-stop 은 시한으로 끊긴 뒤 저장하기 전에 사용자가 중지한다.
+ */
+async function turn(received: string, how: How, thinkingMode?: boolean) {
     chunks = received;
     ends = how === 'done';
     thought = '';
     const abort = new AbortController();
-    onServed = () => { if (how === 'stop' || how === 'both') setTimeout(() => abort.abort(), how === 'stop' ? 60 : 150); };
+    onServed = () => { if (how === 'stop') setTimeout(() => abort.abort(), 40); };
     mockEnsureSession.mockReset().mockResolvedValue('s-new-01');
     mockSaveAssistant.mockReset().mockResolvedValue(undefined);
     mockProcessMessage.mockReset().mockImplementation(async (req: Record<string, unknown>, onToken: (t: string) => void, ...rest: unknown[]) => {
@@ -96,7 +100,10 @@ async function turn(received: string, how: 'stall' | 'stop' | 'both' | 'done', t
             { providerId: 'local-llm', modelId: 'm', fullId: 'local-llm:m', provider } as unknown as Args[1],
             { ...req, message: 'q', userId: 'u1', userRole: 'user', thinkingMode } as unknown as Args[2],
             (t, thinking) => { if (thinking) onThinking(thinking); else onToken(t); },
-        );
+        ).finally(async () => {
+            if (how === 'stop') await new Promise((done) => setTimeout(done, 300));
+            if (how === 'stall-then-stop') abort.abort();
+        });
     });
     const shown: string[] = [];
     let session = '';
@@ -107,7 +114,13 @@ async function turn(received: string, how: 'stall' | 'stop' | 'both' | 'done', t
     return { error, shown: shown.join(''), session, saves: mockSaveAssistant.mock.calls.map(([id, , content, , , persist, thinking, meta]) => ({ id, content, persist, thinking, interrupted: meta?.interruptedAt instanceof Date })) };
 }
 
-describe.each(['stall', 'stop', 'both'] as const)('끝나기 전에 끊긴 턴(%s)', (how) => {
+/** 먼저 온 쪽이 끊은 까닭이 된다 */
+const expectEndedBy = (error: unknown, how: How): void => {
+    expect(error).toBeInstanceOf(Error);
+    expect((error as { code?: string }).code === 'UPSTREAM_TIMEOUT').toBe(how !== 'stop');
+};
+
+describe.each(['stall', 'stop', 'stall-then-stop'] as const)('끝나기 전에 끊긴 턴(%s)', (how) => {
     it.each([
         ['추론을 켠 턴에서 본문으로 흘러온 생각이 닫히기 전에', ROLE + text('아직 답을 정하지 못했고 더 생각해 보면'), true, '', '아직 답을 정하지 못했고 더 생각해 보면'],
         ['추론 필드만 받고', ROLE + field('먼저 따져 보자'), undefined, '', '먼저 따져 보자'],
@@ -117,10 +130,26 @@ describe.each(['stall', 'stop', 'both'] as const)('끝나기 전에 끊긴 턴(%
         ['생각을 닫고 본문을 쓰다가', ROLE + text('생각했다</think>여기까지'), true, '여기까지', '생각했다'],
     ])('%s — 본문으로 확인된 글만 본문으로, 한 번만 저장한다', async (_name, received, thinkingMode, content, thinking) => {
         const r = await turn(received, how, thinkingMode);
-        expect(r.error).toBeInstanceOf(Error);
+        expectEndedBy(r.error, how);
         expect(r.shown).toBe(content);
         expect(r.saves).toEqual([{ id: 's-new-01', content, persist: true, thinking, interrupted: true }]);
         expect(r.session).toBe('s-new-01');
+    });
+
+    it.each([
+        ['여는 태그를 쓰다가', ['<th'], ''],
+        ['추론을 쓰다가', ['<th', 'ink>먼저 ', '따져 보자'], ''],
+        ['추론을 닫다가', ['<think>먼저 따져 보자</th'], ''],
+        ['추론을 닫고 답하기 전에', ['<think>먼저 ', '따져 보자</th', 'ink>'], ''],
+        ['추론을 닫고 답하다가', ['<th', 'ink>먼저 따져 보자</thi', 'nk>\n\n여기', '까지'], '여기까지'],
+        ['닫는 태그만 오고 답하기 전에', ['먼저 따져 ', '보자</thi', 'nk>'], ''],
+        ['닫는 태그만 오고 답하다가', ['먼저 따져 보자</think>', '여기까지'], '여기까지'],
+        ['답한 뒤 다시 추론하다가', ['찾아볼게요.', '<think>도구를 ', '쓰자'], '찾아볼게요.'],
+        ['태그 없이 답하다가', ['1 < 2 이고\n', '  여기까지 '], '1 < 2 이고\n  여기까지 '],
+    ])('추론을 끈 턴에서 본문으로 태그가 온 경우: %s — 답으로 확인된 글만 한 번 저장한다', async (_name, parts, content) => {
+        const r = await turn(ROLE + parts.map(text).join(''), how);
+        expectEndedBy(r.error, how);
+        expect(r.saves).toEqual([{ id: 's-new-01', content, persist: true, thinking: undefined, interrupted: true }]);
     });
 });
 
@@ -135,8 +164,8 @@ it.each([
 });
 
 describe('추론을 켤지 정하지 않고 부른 호출이 본문을 쓰다가 끊기면', () => {
-    const call = async (config: { model: string; providerId?: string }): Promise<string[]> => {
-        chunks = ROLE + text('하나 둘');
+    const call = async (config: { model: string; providerId?: string }, received = ['하나 둘']): Promise<string[]> => {
+        chunks = ROLE + received.map(text).join('');
         ends = false;
         const shown: string[] = [];
         await new LLMClient({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, ...config })
@@ -147,6 +176,10 @@ describe('추론을 켤지 정하지 않고 부른 호출이 본문을 쓰다가
 
     it('추론하지 않는 모델이면 받은 글이 본문이다', async () => {
         expect(await call({ model: 'm' })).toEqual(['하나 둘']);
+    });
+
+    it.each([['닫는 태그까지만', ['먼저 따져 보자</thi', 'nk>']], ['여는 태그와 쓰다 만 추론만', ['<th', 'ink>먼저 따져 보자']]])('추론하지 않는 모델로 알고 있어도 %s 왔으면 본문으로 쓰지 않는다', async (_name, received) => {
+        expect(await call({ model: 'm' }, received)).toEqual([]);
     });
 
     it.each([['추론하는 모델이면', { model: 'thinks-1' }], ['외부 모델이면', { model: 'm', providerId: 'p' }]])('%s 생각일 수 있어 본문으로 쓰지 않는다', async (_name, config) => {

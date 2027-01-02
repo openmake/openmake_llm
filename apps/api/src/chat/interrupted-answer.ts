@@ -3,22 +3,23 @@
  * 모델이 조용해 앱이 끊었다.
  *
  * 종전에는 사용자 메시지만 남고 답 행이 없어서, 다시 연 대화에 답 없는 질문이 남고 왜 비었는지 알 수 없었다.
- * 그때까지 화면에 나간 글(없으면 빈 값)과 "중단됨" 상태(conversation_messages.interrupted)를 남긴다.
+ * 그때까지 답으로 확인된 글(없으면 빈 값)과 "중단됨" 상태(conversation_messages.interrupted)를 남긴다.
  * 추론은 끝난 답과 같이 따로 저장하고 본문으로 올리지 않는다. 본문이 빈 답은 다음 턴 이력에 싣지 않는다(external-messages).
  *
  * @module chat/interrupted-answer
  */
 import { stripArtifactMarkup } from '../llm/artifact-parser';
+import { confirmedAnswerOf } from '../llm/reasoning-tag-parser';
 import { ProviderError } from '../providers/provider-errors';
 import { saveAssistantMessage } from './request-persistence';
 import { createLogger } from '../utils/logger';
 
 const log = createLogger('InterruptedAnswer');
 
-/** PURE: 끊긴 답에서 화면에 나간 글만 — 받은 토큰에 섞인 `<artifact …>` 마크업을 걷는다. 아티팩트 없는 답은 받은 글 그대로 */
+/** PURE: 끊긴 답에서 저장할 글 — 받은 토큰에 섞인 `<artifact …>` 마크업과 추론 태그의 글을 걷는다. 둘 다 없는 답은 받은 글 그대로 */
 export function visiblePartialAnswer(streamed: string): string {
     const { content, artifactIds } = stripArtifactMarkup(streamed);
-    const visible = artifactIds.length > 0 ? content.trimEnd() : content;
+    const visible = confirmedAnswerOf(artifactIds.length > 0 ? content.trimEnd() : content);
     return visible.trim() ? visible : '';
 }
 

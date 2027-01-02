@@ -64,3 +64,17 @@ export function parseReasoningTags(content: string): { content: string; thinking
         thinking: thinkingParts.join('\n').trim(),
     };
 }
+
+/**
+ * PURE: 끝나기 전에 끊긴 글에서 답으로 확인된 글만 남긴다. 닫힌 추론은 `parseReasoningTags` 와 같이 가르고, 닫히지 않은 `<think>` 뒤는 쓰다 만 추론이라 버린다.
+ * 태그가 없으면 받은 글 그대로다. 코드로 적은 `<think>`(태그를 설명하는 답)는 추론의 시작으로 보지 않는다.
+ */
+export function confirmedAnswerOf(partial: string): string {
+    if ('<think>'.startsWith(partial.trim())) return '';
+    const closed = partial.lastIndexOf('</think>');
+    const open = partial.slice(closed + 1).search(/<think>|<thi(?:nk?)?$/) + closed + 1;
+    const before = partial.slice(0, open);
+    const inCode = before.endsWith('`') || before.split('```').length % 2 === 0;
+    const text = open > closed && !inCode ? before : partial;
+    return closed >= 0 ? parseReasoningTags(text).content : text;
+}
