@@ -27,11 +27,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/backup-lib.sh"
 log_info() { printf "[INFO]  %s\n" "$*"; }
 log_err()  { printf "[ERR]   %s\n" "$*" >&2; }
 
-env_line() {
-    [[ -f "$REPO_ROOT/.env" ]] || return 0
-    grep -E "^$1=" "$REPO_ROOT/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d ' ' || true
-}
-
 BACKUP_DIR="${BACKUP_DIR:-$(env_line BACKUP_DIR)}"
 readonly BACKUP_DIR="${BACKUP_DIR:-$REPO_ROOT/backups}"
 INSTANCE="${OMK_INSTANCE:-$(env_line OMK_INSTANCE)}"
@@ -62,7 +57,10 @@ done
 
 if [[ "$TARGET" == "--latest" ]]; then
     [[ -d "$BACKUP_DIR" ]] || { log_err "백업 디렉터리 없음: $BACKUP_DIR"; exit 1; }
-    FILE="$(find "$BACKUP_DIR" -maxdepth 1 -name "$(backup_name_glob "$PG_DB" "$INSTANCE")" -type f -exec ls -1t {} + 2>/dev/null | sed -n 1p)"
+    FILE=""; PREFIX="$(backup_prefix "$PG_DB" "$INSTANCE")"
+    while IFS= read -r tail; do
+        [[ -n "$FILE" && ! "$BACKUP_DIR/$PREFIX-$tail" -nt "$FILE" ]] || FILE="$BACKUP_DIR/$PREFIX-$tail"
+    done < <(backup_tails "$BACKUP_DIR" "$PREFIX" all)
     [[ -n "$FILE" ]] || { log_err "이 인스턴스(${PG_DB}${INSTANCE:+-$INSTANCE})의 .dump 파일이 없습니다: $BACKUP_DIR"; exit 1; }
 else
     if [[ -f "$TARGET" ]]; then
