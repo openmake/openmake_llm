@@ -29,6 +29,7 @@ import { createLogger } from '../utils/logger';
 import { abortOnClientDisconnect } from '../utils/abort-on-client-disconnect';
 import { startSseKeepAlive, type SseKeepAlive } from '../utils/sse-keep-alive';
 import { openAICompatQuotaEvent, rejectExhaustedQuotaBeforeStream, sendOpenAICompatQuotaError } from './openai-compat-quota-error';
+import { openAICompatTimeoutEvent, sendOpenAICompatTimeoutError } from './openai-compat-timeout-error';
 
 export { dropIncompleteCalls };
 
@@ -164,11 +165,11 @@ export async function handleRawCompletion(
         // 사용자 쿼터 초과·쿼터 저장소 장애는 upstream 실패(502)가 아니다 — 일반 경로와 같은 429·503 / 오류 이벤트
         if (body.stream === true) {
             if (!abortSignal.aborted) {
-                sse?.write(`data: ${JSON.stringify(openAICompatQuotaEvent(err) ?? { error: { message, type: 'upstream_error' } })}\n\n`);
+                sse?.write(`data: ${JSON.stringify(openAICompatQuotaEvent(err) ?? openAICompatTimeoutEvent(err) ?? { error: { message, type: 'upstream_error' } })}\n\n`);
                 sse?.write(OpenAICompatService.buildDoneEvent());
             }
             res.end();
-        } else if (!sendOpenAICompatQuotaError(res, err)) {
+        } else if (!sendOpenAICompatQuotaError(res, err) && !sendOpenAICompatTimeoutError(res, err)) {
             res.status(502).json({ error: { message, type: 'upstream_error', code: 'raw_upstream_failed' } });
         }
         return;
@@ -256,7 +257,7 @@ async function callTarget(
         messages,
         { temperature: body.temperature, num_predict: body.max_tokens, top_p: body.top_p, stop: body.stop },
         (token) => { if (token) onToken(token); },
-        { tools: opts.tools, clientTools: true, tool_choice: body.tool_choice, signal },
+        { tools: opts.tools, clientTools: true, tool_choice: body.tool_choice, signal, stall: {} },
     );
     const calls = (r.tool_calls ?? []).map((t, i): { call: OpenAIToolCall; invalid: boolean } => {
         const tc = t as unknown as { id?: string; function?: { name?: string; arguments?: unknown } };
