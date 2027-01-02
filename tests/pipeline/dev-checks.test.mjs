@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isolatedDatabase, fixtureResponse, assertChat } from '../../scripts/ci/dev-checks-fixture.mjs';
-import { FEATURE_CHECKS_TIMEOUT_MS, featureChecksTimeoutMs } from '../../scripts/ci/dev-checks.mjs';
+import { BUILD_PARTS, FEATURE_CHECKS_TIMEOUT_MS, featureChecksTimeoutMs } from '../../scripts/ci/dev-checks.mjs';
+import { phaseTimer } from '../../scripts/ci/phase-timer.mjs';
 const source = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 test('disposable DB requires explicit local _test URL, never DATABASE_URL fallback', () => {
   for (const url of [undefined, 'postgresql://u:p@db.example/a_test', 'postgresql://u:p@localhost/production']) assert.throws(() => isolatedDatabase(url), /TEST_DATABASE_URL/);
@@ -64,4 +65,20 @@ test('the feature time limit ends before the Dev checks job limit, so a hang sti
   const jobMinutes = [...source('.github/workflows/dev-checks.yml').matchAll(/^ {4}timeout-minutes: (\d+)$/gm)].map(match => Number(match[1]));
   assert.equal(jobMinutes.length, 1);
   assert.ok(FEATURE_CHECKS_TIMEOUT_MS / 60_000 + otherStepsMinutes <= jobMinutes[0], `${FEATURE_CHECKS_TIMEOUT_MS / 60_000} + ${otherStepsMinutes} > ${jobMinutes[0]}`);
+});
+
+test('a phase ends when the next one starts, and an unfinished one still gets its time', () => {
+  let clock = 0;
+  const lines = [], phases = phaseTimer({ now: () => clock, log: line => lines.push(line) });
+  phases.end();
+  phases.start('install'); clock += 12_340;
+  phases.start('features'); clock += 60_000;
+  assert.deepEqual(phases.seconds, { install: 12.3 });
+  phases.start('cleanup'); clock += 500; phases.end(); phases.end();
+  assert.deepEqual(phases.seconds, { install: 12.3, features: 60, cleanup: 0.5 });
+  assert.deepEqual(lines, ['[phase] install: 12.3s', '[phase] features: 60s', '[phase] cleanup: 0.5s']);
+});
+
+test('the separately timed build parts are exactly the root build script', () => {
+  assert.equal(JSON.parse(source('package.json')).scripts.build, BUILD_PARTS.map(part => `npm run ${part}`).join(' && '));
 });
