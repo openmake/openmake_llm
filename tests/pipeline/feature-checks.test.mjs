@@ -410,8 +410,8 @@ async function fakeJest(listed, body = '') {
   writeFileSync(join(root, 'apps/api/src/a.ts'), 'export const a = 1;\n');
   writeFileSync(join(root, 'node_modules/jest/bin/jest.js'), `const fs = require('node:fs'); const args = process.argv.slice(2);
 if (args.includes('--listTests')) { console.log(${JSON.stringify(JSON.stringify(paths))}); process.exit(0); }
-const files = args.slice(args.indexOf('--runTestsByPath') + 1), database = process.env.TEST_DATABASE_URL;
-fs.appendFileSync(${JSON.stringify(ran)}, JSON.stringify({ args, files, database }) + '\\n');
+const files = args.slice(args.indexOf('--runTestsByPath') + 1), database = process.env.TEST_DATABASE_URL, ran = ${JSON.stringify(ran)};
+fs.appendFileSync(ran, JSON.stringify({ args, files, database }) + '\\n');
 let testResults = files.map(name => ({ name, startTime: 0, endTime: 1000, assertionResults: [{ status: 'passed' }] }));
 ${body}
 fs.writeFileSync(args[args.indexOf('--outputFile') + 1], JSON.stringify({ testResults }));
@@ -430,14 +430,15 @@ test('database tests run one at a time on the test database, the others beside t
     const report = await jest.run();
     const [db, unit] = jest.ran().sort((x, y) => x.files.length - y.files.length);
     assert.deepEqual([db.files, unit.files], [[jest.paths[1]], [jest.paths[0], jest.paths[2]]]);
-    assert.deepEqual([db.database, unit.database], ['postgresql://test', undefined]);
+    assert.deepEqual([db.database, unit.database], ['postgresql://test', '']);
     assert.equal(db.args.includes('--maxWorkers=1'), true);
     for (const { args } of [db, unit]) {
       assert.equal(args.includes('--runInBand') || args.includes('-i'), false);
       assert.equal(args.includes('--testTimeout=30000'), true);
     }
     assert.equal(report.jestSuites.count, 3);
-    assert.deepEqual(Object.keys(report.phases).sort(), ['jest', 'jest-db', 'select']);
+    assert.deepEqual(Object.keys(report.phases).sort(), ['jest', 'jest-db', 'jest-wall', 'select']);
+    assert.equal('skippedFiles' in report, false);
   } finally { rmSync(jest.root, { recursive: true, force: true }); }
   const config = createRequire(import.meta.url)(fileURLToPath(new URL('../../apps/api/jest.config.js', import.meta.url)));
   assert.ok(config.workerIdleMemoryLimit);
@@ -456,6 +457,80 @@ Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); fs.writeFileS
       assert.match(readFileSync(`${jest.root}/ended`, 'utf8'), new RegExp(`/${other.replaceAll('.', '\\.')}$`));
     } finally { rmSync(jest.root, { recursive: true, force: true }); }
   }
+});
+
+test('the groups run at the same time, and a group on its own keeps the time limit of the Jest config', async () => {
+  const { rmSync } = await import('node:fs');
+  // Each group waits until the other one started; alone it would give up.
+  const both = await fakeJest(['a.test.ts', 'b.db.test.ts'], `const until = Date.now() + 20000;
+while (fs.readFileSync(ran, 'utf8').trim().split('\\n').length < 2) { if (Date.now() > until) process.exit(1); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); }`);
+  const alone = [await fakeJest(['a.test.ts']), await fakeJest(['b.db.test.ts'])];
+  try {
+    await both.run();
+    for (const jest of alone) {
+      await jest.run();
+      assert.equal(jest.ran().length, 1);
+      assert.equal(jest.ran()[0].args.some(arg => arg.startsWith('--testTimeout')), false);
+    }
+  } finally { for (const { root } of [both, ...alone]) rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a group that a signal ended fails the run by name, and the reports are cleared away', async () => {
+  const { mkdtempSync, readdirSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const jest = await fakeJest(['a.test.ts', 'b.db.test.ts'], "if (database) process.kill(process.pid, 'SIGKILL');");
+  const temporary = mkdtempSync(join(tmpdir(), 'omk-feature-tmp-')), saved = process.env.TMPDIR;
+  try {
+    process.env.TMPDIR = temporary;
+    await assert.rejects(jest.run(), /^Error: jest-db: .* failed \(SIGKILL\)$/);
+    assert.deepEqual(readdirSync(temporary), []);
+  } finally {
+    if (saved === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = saved;
+    for (const dir of [jest.root, temporary]) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a file that skipped all its tests is named in the report when another test covers the source', async () => {
+  const { rmSync } = await import('node:fs');
+  const jest = await fakeJest(['a.test.ts', 'b.db.test.ts'], "if (database) for (const result of testResults) result.assertionResults = [{ status: 'pending' }];");
+  try { assert.deepEqual((await jest.run()).skippedFiles, ['apps/api/src/b.db.test.ts']); }
+  finally { rmSync(jest.root, { recursive: true, force: true }); }
+});
+
+// The real Jest with apps/api's own setup files. .env names another test database: neither group may pick it up.
+test('with a .env beside them, the database group keeps its database and the other group has none', async () => {
+  const { cpSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { fileURLToPath } = await import('node:url');
+  const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
+  const repo = fileURLToPath(new URL('../../', import.meta.url));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'omk-feature-env-')));
+  try {
+    symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'dir');
+    writeFileSync(join(root, 'package.json'), '{ "private": true }\n');
+    const api = join(root, 'apps/api'), src = join(api, 'src');
+    mkdirSync(src, { recursive: true });
+    for (const file of ['jest.setup.ts', 'jest.setup-after-env.ts']) cpSync(join(repo, 'apps/api', file), join(api, file));
+    const config = {
+      roots: ['<rootDir>/src'], testMatch: ['**/*.test.ts'], cacheDirectory: join(root, '.jest-cache'), maxWorkers: 2,
+      dependencyExtractor: join(repo, 'apps/api/jest.dependency-extractor.mjs'),
+      setupFiles: ['<rootDir>/jest.setup.ts'], setupFilesAfterEnv: ['<rootDir>/jest.setup-after-env.ts'],
+      transform: { '\\.ts$': ['ts-jest', { diagnostics: false, tsconfig: { module: 'commonjs', target: 'es2022', esModuleInterop: true, isolatedModules: true } }] },
+    };
+    writeFileSync(join(api, 'jest.config.js'), `module.exports = ${JSON.stringify(config)};\n`);
+    writeFileSync(join(root, '.env'), 'TEST_DATABASE_URL=postgresql://from-env-file/other_test\nDATABASE_URL=postgresql://from-env-file/other\n');
+    writeFileSync(join(src, 'a.ts'), 'export const a = 1;\n');
+    const expectation = body => `import { Pool } from 'pg';\nimport { a } from './a';\ntest('a', async () => {\n  expect(a).toBe(1);\n${body}\n});\n`;
+    writeFileSync(join(src, 'a.test.ts'), expectation(`  expect(process.env.TEST_DATABASE_URL).toBeFalsy();
+  expect(process.env.DATABASE_URL).toBeUndefined();
+  await expect(new Pool().connect()).rejects.toThrow('TEST_DATABASE_URL');`));
+    writeFileSync(join(src, 'a.db.test.ts'), expectation(`  expect([process.env.TEST_DATABASE_URL, process.env.DATABASE_URL]).toEqual(Array(2).fill('postgresql://given/this_test'));
+  expect(new Pool().options).toBeDefined();`));
+    const report = await runFeatures(['apps/api/src/a.ts'], { cwd: root, stdio: 'ignore', log: () => {}, env: { ...childEnv, TEST_DATABASE_URL: 'postgresql://given/this_test' } });
+    assert.equal(report.jestSuites.count, 2);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('a selected file that a Jest group did not report, or an unexecuted source, fails the run', async () => {
@@ -682,7 +757,7 @@ test('iOS scripts fail when the TestFlight fixture fails on macOS or a required 
 
 test('without iOS script changes the report carries no iOS script payload', async () => {
   const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
-  assert.equal('iosScripts' in runFeatures(['README.md'], { stdio: 'ignore', env: childEnv }), false);
+  assert.equal('iosScripts' in await runFeatures(['README.md'], { stdio: 'ignore', env: childEnv }), false);
 });
 
 // 위임은 iOS 워크플로가 그 검사를 실제로 돌릴 때만 참이다 — apps/ios 를 바꾼 PR(dev·main)과 main 푸시마다 macOS 러너에서.

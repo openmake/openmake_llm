@@ -192,8 +192,8 @@ export function suiteTimes(report, root = repoRoot) {
 // The same as execute(), without blocking the commands that run beside it.
 async function start(command, args, options = {}) {
   const child = spawn(command, args, { cwd: repoRoot, stdio: 'inherit', ...options });
-  const [code] = await once(child, 'exit');
-  if (code !== 0) throw new Error(`${command} failed (${code})`);
+  const [code, signal] = await once(child, 'exit');
+  if (code !== 0) throw new Error(`${command} failed (${code ?? signal})`);
 }
 // Waits for every one to end, then fails with all that failed: no process is left running, and no failure is hidden.
 async function all(promises) {
@@ -210,18 +210,21 @@ export function mergeReports(reports, tests) {
 }
 const DB_TEST_RE = new RegExp(DB_TEST_PATH_PATTERN);
 // The *.db.test.ts files share one test database, so they run one at a time. The others run beside them as in CI Gate 1:
-// without TEST_DATABASE_URL (pg refuses to connect) and with the worker count of jest.config.js.
+// without a test database (pg refuses to connect) and with the worker count of jest.config.js. TEST_DATABASE_URL is empty,
+// not absent: jest.setup.ts reads .env, which fills in only what is absent.
 // Workers, not in band: jest.config's workerIdleMemoryLimit replaces them, while in band the memory of 1000+ suites
 // piles up in one process until the heap limit kills it.
 // A test that takes 2s alone took 10s at the worst moment beside the other group. The default limit only ends a hang, so it is wider
-// here; limits that a test sets or asserts itself stay as they are.
+// while both groups run; limits that a test sets or asserts itself stay as they are.
 const JEST_TEST_TIMEOUT_MS = 30_000;
+// Selected test files in which nothing ran: every test skipped itself.
+export function skippedFiles(report, root = repoRoot) {
+  return report.testResults.filter(({ assertionResults }) => assertionResults?.length && assertionResults.every(({ status }) => status === 'pending')).map(({ name }) => relative(root, name)).sort();
+}
 export function jestGroups(tests, env) {
-  const withoutDatabase = { ...env };
-  delete withoutDatabase.TEST_DATABASE_URL;
   return [
     { name: 'jest-db', tests: [...tests].filter(test => DB_TEST_RE.test(test)), args: ['--maxWorkers=1'], env },
-    { name: 'jest', tests: [...tests].filter(test => !DB_TEST_RE.test(test)), args: [], env: withoutDatabase },
+    { name: 'jest', tests: [...tests].filter(test => !DB_TEST_RE.test(test)), args: [], env: { ...env, TEST_DATABASE_URL: '' } },
   ].filter(group => group.tests.length);
 }
 export async function runFeatures(files, options = {}) {
@@ -231,21 +234,27 @@ export async function runFeatures(files, options = {}) {
   const phases = phaseTimer();
   phases.start('select');
   const { selection, related, tests, typeOnly } = selectRelatedTests(files, { cwd: root, env: options.env, log: options.log });
-  let notExecuted = [], jestSuites;
+  let notExecuted = [], skipped = [], jestSuites;
   phases.end();
   if (tests.size) {
     const temporary = mkdtempSync(resolve(tmpdir(), 'omk-feature-jest-'));
     try {
       const groups = jestGroups(tests, env).map(group => ({ ...group, report: resolve(temporary, `${group.name}.json`) }));
+      const limit = groups.length > 1 ? [`--testTimeout=${JEST_TEST_TIMEOUT_MS}`] : [];
+      phases.start('jest-wall'); // both groups together; the groups' own times overlap
       await all(groups.map(async group => {
         const timer = phaseTimer({ seconds: phases.seconds });
         timer.start(group.name);
-        try { await run(process.execPath, [resolve(root, 'node_modules/jest/bin/jest.js'), '--config', 'apps/api/jest.config.js', ...group.args, `--testTimeout=${JEST_TEST_TIMEOUT_MS}`, '--json', '--outputFile', group.report, '--runTestsByPath', ...group.tests], { env: group.env }); }
+        try { await run(process.execPath, [resolve(root, 'node_modules/jest/bin/jest.js'), '--config', 'apps/api/jest.config.js', ...group.args, ...limit, '--json', '--outputFile', group.report, '--runTestsByPath', ...group.tests], { env: group.env }); }
+        catch (error) { throw new Error(`${group.name}: ${error.message}`, { cause: error }); }
         finally { timer.end(); }
       }));
+      phases.end();
       const results = mergeReports(groups.map(group => JSON.parse(readFileSync(group.report))), tests);
       notExecuted = assertExecuted(related, results);
       jestSuites = suiteTimes(results, root);
+      skipped = skippedFiles(results, root);
+      if (skipped.length) (options.log || console.error)(`Selected test files that skipped every test: ${skipped.join(', ')}`);
       for (const { file, reason } of notExecuted) (options.log || console.error)(`Local-only test NOT run here (${reason}): ${file}`);
     } finally { rmSync(temporary, { recursive: true, force: true }); }
   }
@@ -294,7 +303,7 @@ export async function runFeatures(files, options = {}) {
     iosScripts = { platform, executed, delegatedToMacJob: [...(platform === 'darwin' ? [] : macOnly), ...macJobOnly] };
   }
   phases.end();
-  return { selection, relatedTests: [...tests].map(path => relative(root, path)), typeOnly, phases: phases.seconds, ...(jestSuites ? { jestSuites } : {}), ...(notExecuted.length ? { notExecuted } : {}), ...(hostSetup ? { hostSetup } : {}), ...(iosScripts ? { iosScripts } : {}) };
+  return { selection, relatedTests: [...tests].map(path => relative(root, path)), typeOnly, phases: phases.seconds, ...(jestSuites ? { jestSuites } : {}), ...(notExecuted.length ? { notExecuted } : {}), ...(skipped.length ? { skippedFiles: skipped } : {}), ...(hostSetup ? { hostSetup } : {}), ...(iosScripts ? { iosScripts } : {}) };
 }
 const isMain = isEntrypoint(import.meta.url);
 if (isMain && process.argv[2] === '--select-only') {
