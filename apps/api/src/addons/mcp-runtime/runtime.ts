@@ -187,19 +187,12 @@ export const mcpToolRuntime: ToolRuntime = {
     async releaseServers(userId: string, serverIds: readonly string[]): Promise<number> {
         const sv = getLifecycleSupervisor();
         const registry = getUnifiedMCPClient().getServerRegistry();
-        let closed = 0;
-        for (const id of serverIds) {
-            try {
-                if (await sv?.killUserServer(userId, id)) closed++;
-                if (registry.getClient(id)) {
-                    await registry.disconnectServer(id);
-                    closed++;
-                }
-            } catch (e) {
-                logger.warn(`releaseServers: ${id} 정리 실패`, e);
-            }
-        }
-        return closed;
+        // 모두 함께 시작한다 — 해제 번호가 첫 기다림 전에 오른다. 차례로 하면 기다리는 사이 새로 시작한 연결까지 멈춘다.
+        const closed = await Promise.all(serverIds.flatMap((id) => [
+            sv?.killUserServer(userId, id),
+            registry.getClient(id) ? registry.disconnectServer(id).then(() => true) : false,
+        ].map((closing) => Promise.resolve(closing).catch((e: unknown) => { logger.warn(`releaseServers: ${id} 정리 실패`, e); return false; }))));
+        return closed.filter(Boolean).length;
     },
 
     releaseMark: () => releaseClock.now(),
@@ -208,7 +201,7 @@ export const mcpToolRuntime: ToolRuntime = {
         const sv = getLifecycleSupervisor();
         if (!sv) return;
         const marks = new Map<string, number>();
-        for (const id of changedIds) marks.set(id, await sv.resetUserServer(userId, id, since));
+        await Promise.all(changedIds.map(async (id) => { marks.set(id, await sv.resetUserServer(userId, id, since)); }));
         // 꺼 둔 서버는 띄우지 않는다
         const own = await new McpCatalogRepository(getPool()).getOwnedServers(userId, serverIds);
         for (const { id } of own.filter((s) => s.status === 'active' && s.enabled)) {
@@ -246,8 +239,7 @@ export const mcpToolRuntime: ToolRuntime = {
         return new McpServerNameRepository(getPool()).locate(userId, names);
     },
 
-    async disposeServers(userId: string, serverIds: readonly string[]): Promise<void> {
-        await this.releaseServers(userId, serverIds);
+    async disposeServers(_userId: string, serverIds: readonly string[]): Promise<void> {
         // 서버별 캐시 볼륨 — 그 서버만 쓰고, 지우지 않으면 주인 없이 남는다
         for (const id of serverIds) await removeSandboxCacheVolume(id).catch((e) => logger.warn(`disposeServers: ${id} 캐시 볼륨 정리 실패`, e));
         // 동봉 파일을 펼친 폴더 — DB 행은 서버와 함께 지워졌다

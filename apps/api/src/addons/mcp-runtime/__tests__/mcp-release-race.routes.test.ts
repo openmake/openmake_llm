@@ -18,7 +18,7 @@ const mockNewClient = (): FakeClient => {
 jest.mock('../external-client', () => ({ ExternalMCPClient: jest.fn(() => mockNewClient()) }));
 const server = { id: 's', user_id: 'u-1' as string | null, name: 'notes', transport_type: 'stdio', url: 'https://mcp.example.com/', command: 'npx', args: [], visibility: 'user_private', enabled: true, auto_spawn: true, env: null, status: 'active' };
 /** 다음 한 번의 조회를 붙든다 */
-type Held = 'stopped' | 'apply' | 'token' | 'setServerAutoSpawn' | 'getOwnedServers' | 'listUserServers' | 'getServerById' | 'getServerStatus' | 'deleteMcpServer';
+type Held = 'running' | 'stopped' | 'apply' | 'token' | 'setServerAutoSpawn' | 'getOwnedServers' | 'listUserServers' | 'getServerById' | 'getServerStatus' | 'deleteMcpServer';
 const holds = new Map<Held, { reached: () => void; until: Promise<void> }>();
 function hold(name: Held): { reached: Promise<void>; release: () => void } {
     let release!: () => void;
@@ -35,10 +35,11 @@ const mockRead = async <T>(name: Held, value: () => T): Promise<T> => {
     if (held) { holds.delete(name); held.reached(); await held.until; }
     return v;
 };
+const mockAudit = jest.fn(async () => undefined);
 const mockRepo = {
     getServerById: () => mockRead('getServerById', () => ({ ...server })), getServerStatus: () => mockRead('getServerStatus', () => server.status),
     setServerAutoSpawn: () => mockRead('setServerAutoSpawn', () => true), getOwnedServers: () => mockRead('getOwnedServers', () => [{ ...server }]), getLatestConnectErrors: async () => new Map(),
-    listUserServers: () => mockRead('listUserServers', () => [{ ...server }]), decryptEnvForSpawn: async () => ({}), recordInstanceTransition: (_s: string, _u: string, status: string) => (status === 'stopped' ? mockRead('stopped', () => undefined) : Promise.resolve()), getCatalogToolAllowlist: async () => null,
+    listUserServers: () => mockRead('listUserServers', () => [{ ...server }]), decryptEnvForSpawn: async () => ({}), recordInstanceTransition: (_s: string, _u: string, status: string) => (status === 'stopped' || status === 'running' ? mockRead(status, () => undefined) : Promise.resolve()), getCatalogToolAllowlist: async () => null,
 };
 jest.mock('../data/mcp-catalog-repository', () => ({ McpCatalogRepository: jest.fn(() => mockRepo) }));
 jest.mock('../data/mcp-server-repository', () => ({
@@ -47,7 +48,7 @@ jest.mock('../data/mcp-server-repository', () => ({
 jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({}), getUnifiedDatabase: () => ({ getPool: () => ({ query: async () => ({ rows: [] }) }) }) }));
 jest.mock('@modelcontextprotocol/client', () => ({ ...jest.requireActual('@modelcontextprotocol/client'), auth: () => mockRead('token', () => 'AUTHORIZED') }));
 jest.mock('../../../install/apply', () => ({ applyInstallPlan: () => mockRead('apply', () => ({ activeServerIds: ['s'], changedServerIds: ['s'], removedServerIds: [], result: { mode: 'update', skills: [], agents: [], mcpServers: [], removed: [] } })) }));
-jest.mock('../../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: async () => undefined }) }));
+jest.mock('../../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: mockAudit }) }));
 jest.mock('../oauth-provider', () => ({
     consumeMcpOAuthState: async () => ({ serverId: 's', userId: 'u-1' }),
     McpOAuthProvider: jest.fn(() => ({ requestedScope: async () => undefined, invalidateCredentials: async () => undefined })),
@@ -437,5 +438,66 @@ describe('늦게 끝난 정리는 그사이 새로 붙은 연결을 닫지 않�
         const first = await attach();
         ((first as unknown as { on: jest.Mock }).on.mock.calls.find(([event]) => event === 'exit')?.[1] as (code: number) => void)(1);
         expect(pool.has('u-1', 's')).toBe(false);
+    });
+});
+
+describe('해제는 번호를 첫 기다림 전에 모두 올린다 — 그 뒤에 시작한 연결은 멈추지 않는다', () => {
+    /** 앞선 정리가 기록을 기다리는 사이 시작해, 정리가 끝난 뒤에야 붙는 연결 */
+    async function startsDuring(clean: () => Promise<unknown>, between: () => Promise<unknown> = async () => undefined): Promise<void> {
+        const held = hold('stopped');
+        const cleaning = clean();
+        await held.reached;
+        await between();
+        const n = clients.length;
+        const fresh = send('connect');
+        await until(() => clients.length === n + 1);
+        held.release();
+        await cleaning;
+        await rest();
+        clients[n].finish();
+        expect(await fresh).toBe(200);
+        expect([pool.get('u-1', 's') === (clients[n] as never), clients[n].disconnect.mock.calls.length]).toEqual([true, 0]);
+    }
+    const attach = async () => { const first = send('connect'); await until(() => clients.length === 1); clients[0].finish(); await first; };
+    const addOther = () => pool.add('u-1', 's0', mockNewClient() as never);
+
+    it('연결 해제', async () => {
+        await attach();
+        await startsDuring(() => send('disconnect'), async () => { expect(await send('disconnect')).toBe(200); });
+    });
+
+    it('여러 서버를 함께 놓을 때', async () => {
+        addOther();
+        await startsDuring(() => mcpToolRuntime.releaseServers('u-1', ['s0', 's']));
+    });
+
+    it('설정이 바뀐 여러 서버를 다시 띄울 때', async () => {
+        addOther();
+        await startsDuring(() => mcpToolRuntime.connectServers!('u-1', [], releaseClock.now(), ['s0', 's']));
+    });
+
+    it('설치 적용이 감사 기록보다 먼저 옛 연결을 놓는다', async () => {
+        registerToolRuntime(mcpToolRuntime);
+        await attach();
+        const closedAtAudit: number[] = [];
+        mockAudit.mockImplementation(async () => { closedAtAudit.push(clients[0].disconnect.mock.calls.length); });
+        await new InstallService({} as never).applyPlan({ userId: 'u-1', planId: 'p' } as never);
+        mockAudit.mockImplementation(async () => undefined);
+        expect(closedAtAudit[0]).toBe(1);
+        resetToolRuntime();
+    });
+
+    it('막 붙어 기록 중인 연결도 한 번만 닫는다', async () => {
+        const starting = send('connect');
+        await until(() => clients.length === 1);
+        const held = hold('running');
+        clients[0].finish();
+        await held.reached;
+        const ending = send('disconnect');
+        await rest();
+        held.release();
+        expect(await ending).toBe(200);
+        await starting;
+        expect([clients[0].disconnect.mock.calls.length, pool.has('u-1', 's')]).toEqual([1, false]);
     });
 });

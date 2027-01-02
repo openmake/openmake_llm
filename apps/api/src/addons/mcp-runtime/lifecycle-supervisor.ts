@@ -25,7 +25,7 @@ import { randomUUID } from 'crypto';
 import { classifyConnectError, connectFailure, serializeConnectError } from './connect-error';
 import { MCP_SANDBOX_EGRESS_REQUIRED_CODE, MCP_SANDBOX_REQUIRED_CODE } from './sandbox-docker';
 import { releaseClock, stoppedError } from './release-clock';
-import { closeQuietly, type Spawn } from './user-spawn';
+import { closeQuietly, closeShared, type Spawn } from './user-spawn';
 import { McpServerDisabledError } from './server-disabled.error';
 import { isMcpShutdownStarted, MCP_SHUTDOWN_STOP_NOTE } from './shutdown-state';
 import { InstallFinisher, raisesInstallMemory } from './install-recovery';
@@ -312,7 +312,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     private async stopSpawn(spawn: Spawn): Promise<void> {
         spawn.run.stopped = true;
         spawn.run.cancelWait?.();
-        await closeQuietly(spawn.run.client);
+        await closeShared(spawn.run.client);
         await spawn.done.catch(() => undefined);
     }
 

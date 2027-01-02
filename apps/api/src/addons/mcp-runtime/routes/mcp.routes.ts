@@ -222,9 +222,8 @@ export const mcpRouter = Router();
           await getLifecycleSupervisor()?.killUserServer(String(server.user_id), id).catch((e: unknown) =>
               logger.warn(`서버 삭제 시 유저풀 정리 실패(삭제는 계속): ${id}: ${e instanceof Error ? e.message : String(e)}`));
       };
-      await closeOwned();
       const registry = getUnifiedMCPClient().getServerRegistry();
-      await registry.unregisterServer(id, new McpServerRepository(db.getPool()));
+      await Promise.all([closeOwned(), registry.unregisterServer(id, new McpServerRepository(db.getPool()))]);
       await closeOwned(); // 지우기 직전에 설정을 읽은 시작이 그사이 출발했을 수 있다
       // 서버별 캐시 볼륨도 치운다 — 컨테이너가 내려가는 동안 재시도하므로 응답을 기다리게 하지 않는다.
       void removeSandboxCacheVolume(id).then((removed) => { if (removed) logger.info(`MCP 캐시 볼륨 제거: ${id}`); });
@@ -482,15 +481,15 @@ export const mcpRouter = Router();
       // connect 와 대칭 — user 소유 서버는 userPool 에 떠 있으므로 registry 만 정리하면
       // 컨테이너가 살아남아 "해제했는데 계속 동작"하게 된다.
       if (target.visibility !== 'global') {
-          const supervisor = getLifecycleSupervisor();
-          if (supervisor) {
+          // 둘을 함께 시작한다 — 해제 번호는 첫 기다림 전에 모두 오른다. 기다린 뒤에 올리면 그사이 새로 시작한 연결까지 멈춘다.
+          await Promise.all([
               // 정리 실패로 500 을 내지 않는다 — PATCH/DELETE 경로와 동일하게 경고만 남기고
               // 나머지 정리를 계속한다(해제 요청 자체는 최대한 진행시키는 편이 낫다).
-              await supervisor.killUserServer(String(target.user_id ?? userId), id).catch((e: unknown) =>
-                  logger.warn(`연결 해제 시 유저풀 정리 실패: ${id}: ${e instanceof Error ? e.message : String(e)}`));
-          }
-          // 과거 경로로 registry 에 등록됐을 수 있으니 함께 정리(멱등).
-          await getUnifiedMCPClient().getServerRegistry().disconnectServer(id).catch(() => { /* 미등록이면 무시 */ });
+              getLifecycleSupervisor()?.killUserServer(String(target.user_id ?? userId), id).catch((e: unknown) =>
+                  logger.warn(`연결 해제 시 유저풀 정리 실패: ${id}: ${e instanceof Error ? e.message : String(e)}`)),
+              // 과거 경로로 registry 에 등록됐을 수 있으니 함께 정리(멱등).
+              getUnifiedMCPClient().getServerRegistry().disconnectServer(id).catch(() => { /* 미등록이면 무시 */ }),
+          ]);
           res.json(success({ disconnected: true }));
           return;
       }

@@ -219,6 +219,7 @@ export class InstallService {
         const since = releaseMark();
         const applied = await applyInstallPlan(this.pool, req);
         clearAddonStateCache();
+        const settling = settleConnections(req.userId, applied, since);
         const { result } = applied;
         logger.info(`확장 ${result.mode === 'install' ? '설치' : '업데이트'}: ${result.extensionId} "${result.name}" ${result.version} (user=${req.userId}, skills=${result.skills.length}, agents=${result.agents.length}, mcp=${result.mcpServers.length})`);
         await getAuditService().logAudit({
@@ -231,7 +232,7 @@ export class InstallService {
                 skills: result.skills.length, agents: result.agents.length, mcpServers: result.mcpServers.map((s) => s.name), removed: result.removed.length,
             },
         }).catch((e) => logger.warn(`설치 감사 기록 실패(설치는 유지): ${e instanceof Error ? e.message : String(e)}`));
-        await settleConnections(req.userId, applied, since);
+        await settling;
         return applied;
     }
 

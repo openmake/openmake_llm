@@ -118,7 +118,7 @@ export interface ToolRuntime {
     describeServers?(userId: string, serverIds: readonly string[], role?: string): Promise<McpServerConnection[]>;
     /** 설정에 이름으로 적힌 서버들의 처지 — 떠 있는지는 보지 않는다. 외부 런타임이 없으면 이 함수도 없다 */
     locateServers?(userId: string, names: readonly string[]): Promise<Record<string, McpServerNameState>>;
-    /** 회수한 서버 — 연결을 닫고 그 서버만 쓰던 샌드박스 자원을 치운다. 실패해도 던지지 않는다 */
+    /** 회수한 서버만 쓰던 샌드박스 자원을 치운다. 연결은 부르는 쪽이 `releaseServers` 로 먼저 닫는다. 실패해도 던지지 않는다 */
     disposeServers?(userId: string, serverIds: readonly string[]): Promise<void>;
     /**
      * 플러그인 폴더의 동봉 파일로 실행하는 서버를 띄울 수 있는가 — 격리(샌드박스) 없이 저장소 코드를 실행하지 않는다.

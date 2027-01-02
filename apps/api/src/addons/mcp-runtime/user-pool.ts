@@ -11,9 +11,7 @@
  *
  */
 import type { ExternalMCPClient } from './external-client';
-import { createLogger } from '../../utils/logger';
-
-const logger = createLogger('UserMCPPool');
+import { closeShared } from './user-spawn';
 
 export class UserMCPPool {
     private pools = new Map<string, Map<string, ExternalMCPClient>>();
@@ -61,25 +59,14 @@ export class UserMCPPool {
         if (!userPool || userPool.get(serverId) !== client) return;
         userPool.delete(serverId);
         if (userPool.size === 0) this.pools.delete(userId);
-        try {
-            await client.disconnect();
-        } catch (e) {
-            logger.warn(`disconnect 실패 (무시): user=${userId} server=${serverId}`, e);
-        }
+        await closeShared(client);
     }
 
     async closeUser(userId: string): Promise<void> {
         const userPool = this.pools.get(userId);
         if (!userPool) return;
-        const entries = [...userPool.entries()];
         this.pools.delete(userId);
-        await Promise.all(entries.map(async ([serverId, client]) => {
-            try {
-                await client.disconnect();
-            } catch (e) {
-                logger.warn(`closeUser disconnect 실패: user=${userId} server=${serverId}`, e);
-            }
-        }));
+        await Promise.all([...userPool.values()].map(closeShared));
     }
 
     async closeAll(): Promise<void> {

@@ -15,8 +15,9 @@ async function quietly(label: string, fn: () => Promise<unknown>): Promise<void>
 
 /** 적용 뒤 — 바뀐 서버는 옛 연결을 닫고, 회수한 서버는 치우고, 켜져 있어야 하는 서버를 띄우기 시작한다(기다리지 않는다) */
 export async function settleConnections(userId: string, applied: Pick<AppliedInstall, 'activeServerIds' | 'changedServerIds' | 'removedServerIds'>, since: number): Promise<void> {
+    const connecting = connectServers(userId, applied.activeServerIds, since, applied.changedServerIds); // 바뀐 서버의 옛 연결은 첫 기다림 전에 놓는다
     await disposeServers(userId, applied.removedServerIds);
-    await connectServers(userId, applied.activeServerIds, since, applied.changedServerIds);
+    await connecting;
 }
 
 /** 지금의 해제 번호 — 요청의 첫 조회 전에 잡는다 */
