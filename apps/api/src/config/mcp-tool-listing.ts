@@ -33,6 +33,8 @@ export const MCP_TOOL_LISTING = {
         { args: 'required', descriptionChars: 40 },
         { args: 'required', descriptionChars: 0 },
     ] as readonly ToolLineTier[],
+    /** 막는 글자 안내에 적는 인자 이름 수 — 이름은 서버가 쓴 글이라 길어지지 않게 막는다 */
+    SHELL_ARG_NAMES_MAX: 4,
     /** 필수 인자 안내를 붙이는 실패 분류(tool-error-classifier) — 인자 오류와, 까닭을 밝히지 않은 실패 */
     ARG_HINT_CATEGORIES: ['invalid_args', 'execution'] as readonly string[],
 } as const;

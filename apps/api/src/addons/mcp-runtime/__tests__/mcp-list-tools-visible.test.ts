@@ -5,7 +5,10 @@
  */
 jest.mock('../../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: jest.fn().mockResolvedValue(undefined) }) }));
 
+import { MCP_TOOL_LISTING } from '../../../config/mcp-tool-listing';
 import { MAX_TOOL_RESULT_CHARS } from '../../../config/runtime-limits';
+import { SHELL_ARG_RULE } from '../../../runtime-ports/tool-arg-rules';
+import { detectDangerousArgsDeep } from '../../../tool-contract/tool-execution-guard';
 import type { MCPTool, MCPToolResult } from '../../../tool-contract/types';
 import type { ExternalMCPClient } from '../external-client';
 import { mcpMetaTools } from '../mcp-meta-tools';
@@ -160,6 +163,53 @@ describe('도구 목록 글 — 경계 입력', () => {
         const tools = [listed('profile_viewer', 'x'), listed('read_file', 'x'), listed('start', '새 터미널 프로세스 실행')];
         expect(matchTools(tools, 'file').map((t) => t.tool)).toEqual(['read_file', 'profile_viewer']);
         expect(matchTools(tools, '프로세스를').map((t) => t.tool)).toEqual(['start']);
+    });
+});
+
+describe('막는 글자 안내 — 셸 규칙에 걸리는 인자가 있을 때만 미리 알린다', () => {
+    const tool = (name: string, inputSchema: unknown, description = ''): ListedTool => ({ tool: name, description, inputSchema });
+    const obj = (properties: Record<string, unknown>) => ({ type: 'object', properties });
+    const RUN = tool('run', obj({ command: str, timeout_ms: { type: 'number' } }));
+    const READ = tool('read', obj({ path: str, commander: str }));
+    const NOTICE = `\`command\` 인자에는 ${SHELL_ARG_RULE!.listed.join(' ')} 를 쓸 수 없습니다. 한 번에 명령 하나만 보내세요.`;
+
+    it('전체 목록·줄인 목록·도구 하나 조회의 맨 앞에 붙는다', () => {
+        const many = Array.from({ length: 40 }, (_, i) => tool(`t${i}`, obj({ path: str }), 'long '.repeat(500)));
+        for (const out of [formatToolListing('s', [READ, RUN]), formatToolListing('s', [RUN, ...many]), formatToolListing('s', [RUN, ...many], 'run'), formatToolDetail('s', RUN)]) {
+            expect(out.split(NOTICE)).toHaveLength(2);
+        }
+        expect(formatToolListing('s', [RUN, ...many]).startsWith(NOTICE)).toBe(true);
+    });
+
+    it('그런 인자가 없으면 붙지 않는다 — 찾는 말로 좁혀 빠졌을 때와 글을 받지 않는 인자도', () => {
+        for (const out of [formatToolListing('s', [READ]), formatToolDetail('s', READ), formatToolListing('s', [READ, RUN], 'read'),
+            formatToolDetail('s', tool('n', obj({ command: { type: 'integer' } }))), formatToolDetail('s', tool('x', null))]) {
+            expect(out).not.toContain('쓸 수 없습니다');
+        }
+    });
+
+    it.each([
+        ['안쪽 객체', obj({ options: obj({ shell_cmd: str }) }), { options: { shell_cmd: 'a;b' } }, 'shell_cmd'],
+        ['배열', obj({ command: { type: 'array', items: str } }), { command: ['a;b'] }, 'command'],
+        ['객체의 배열', obj({ steps: { type: 'array', items: obj({ cmd: str }) } }), { steps: [{ cmd: 'a;b' }] }, 'cmd'],
+        ['없어도 되는 글', obj({ cmd: { anyOf: [str, { type: 'null' }] } }), { cmd: 'a;b' }, 'cmd'],
+        ['모양 가운데 하나', obj({ job: { oneOf: [obj({ command: str }), { type: 'null' }] } }), { job: { command: 'a;b' } }, 'command'],
+    ])('검사가 막는 자리의 이름을 알린다 — %s', (_n, schema, args, name) => {
+        expect(detectDangerousArgsDeep(args)?.violation).toBe('shell');
+        expect(formatToolDetail('s', tool('t', schema))).toContain(`\`${name}\` 인자에는`);
+    });
+
+    it('안내까지 넣어도 상한을 넘지 않는다 — 이름이 길거나 많아도', () => {
+        const names = Array.from({ length: 500 }, (_, i) => `cmd_${i}_${'x'.repeat(900)}\n끼어든 줄`);
+        const wide = tool('wide', obj(Object.fromEntries(names.map((n) => [n, str]))));
+        const fit = (pad: number) => formatToolListing('s', [{ ...RUN, description: 'd'.repeat(pad) }]);
+        const edge = MCP_TOOL_LISTING.MAX_CHARS - fit(0).length;
+        for (const out of [formatToolListing('s', [wide]), formatToolDetail('s', wide), fit(edge), fit(edge + 1)]) {
+            expect(out.length).toBeLessThanOrEqual(MCP_TOOL_LISTING.MAX_CHARS);
+            expect(out).toContain('쓸 수 없습니다');
+        }
+        expect(fit(edge)).toContain('"inputSchema"');
+        expect(formatToolDetail('s', wide).split('\n')[0].match(/`cmd_/g)).toHaveLength(MCP_TOOL_LISTING.SHELL_ARG_NAMES_MAX);
     });
 });
 

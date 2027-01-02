@@ -19,6 +19,9 @@ export const TOOL_LISTING_PROMPT = {
         `외 ${count}개는 싣지 못했습니다 — mcp_list_tools 에 server="${server}", query="<찾는 기능의 낱말>" 을 넣어 좁혀 조회하세요.`,
     /** 찾는 말에 맞는 도구가 없을 때 — 전체 목록 앞에 붙인다 */
     noMatch: (query: string): string => `'${query}' 에 맞는 도구가 없어 전체 목록을 돌려줍니다.`,
+    /** 셸 규칙에 걸리는 인자를 가진 도구가 있을 때 목록 앞에 붙인다 — 막히기 전에 알린다 */
+    shellArgs: (names: readonly string[], chars: readonly string[]): string =>
+        `${names.map((n) => `\`${n}\``).join(', ')} 인자에는 ${chars.join(' ')} 를 쓸 수 없습니다. 한 번에 명령 하나만 보내세요.`,
     /** 필수 인자가 빠진 채 실패한 호출의 결과 끝에 붙인다 */
     missingArgs: (missing: readonly string[], signature: string): string =>
         `필수 인자가 빠졌습니다: ${missing.join(', ')}. 이 도구의 입력은 ${signature} 입니다. 빠진 인자를 채워 다시 호출하세요.`,
