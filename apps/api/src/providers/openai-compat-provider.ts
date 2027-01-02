@@ -469,6 +469,7 @@ export class OpenAICompatProvider implements IProvider {
             for await (const chunk of stream as unknown as AsyncIterable<CompatStreamChunk>) {
                 monitor.onChunk();
                 if (aborted || limiter.end()) break;
+                callbacks.onChunk?.();
 
                 const choice = chunk.choices?.[0];
                 if (choice?.finish_reason) upstreamFinishReason = choice.finish_reason;

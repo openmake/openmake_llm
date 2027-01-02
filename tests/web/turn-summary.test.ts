@@ -77,6 +77,10 @@ test('지금 하는 일 — 승인 대기 > 도구 > 생각 > 에이전트 > 스
   const all = { approvalPending: true, activeTool: 'web_search', thinking: true, agent: { name: '법률' }, skills: ['요약'] };
   assert.deepEqual(currentActivity(all), { kind: 'approval' });
   assert.deepEqual(currentActivity({ ...all, approvalPending: false }), { kind: 'search' });
+  // 보이는 글 없이 만드는 중 — 도구·아티팩트보다 뒤, 생각보다 앞
+  const idle = { ...all, approvalPending: false, activeTool: null, preparing: 'tool' as const };
+  assert.deepEqual(currentActivity({ ...idle, artifactFileName: 'a.html' }), { kind: 'artifact', fileName: 'a.html' });
+  assert.deepEqual(currentActivity({ ...idle, artifactFileName: null }), { kind: 'preparing', making: 'tool' });
   assert.deepEqual(currentActivity({ ...all, approvalPending: false, activeTool: 'mcp::web_crawl' }), { kind: 'read' });
   assert.deepEqual(currentActivity({ ...all, approvalPending: false, activeTool: 'notion::query' }), { kind: 'tool', tool: 'notion::query' });
   assert.deepEqual(currentActivity({ ...all, approvalPending: false, activeTool: null }), { kind: 'thinking' });

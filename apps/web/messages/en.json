@@ -731,6 +731,8 @@
       "makingArtifact": "Building artifact · {file}",
       "thinking": "Thinking",
       "awaitingApproval": "Waiting for approval",
+      "preparingTool": "Preparing a tool call",
+      "preparingAnswer": "Preparing the answer",
       "elapsed": "{seconds}s",
       "detailsRegion": "How this answer was made",
       "retry": "Retry",

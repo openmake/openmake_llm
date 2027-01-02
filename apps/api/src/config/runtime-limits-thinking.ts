@@ -16,3 +16,6 @@ export const CHAT_THINKING_ONLY = {
     /** 사용자가 추론을 켠 턴. CHAT_THINKING_ONLY_MAX_CHARS_REQUESTED */
     MAX_CHARS_REQUESTED: parseInt(process.env.CHAT_THINKING_ONLY_MAX_CHARS_REQUESTED || '120000', 10),
 } as const;
+
+/** 모델이 보내는데 화면에 나오는 글이 없을 때, 이만큼 이어지면 만드는 중이라고 알린다(ms) — 짧은 도구 호출마다 문구가 깜빡이지 않을 만큼 */
+export const GENERATION_PROGRESS_QUIET_MS = 1_500;

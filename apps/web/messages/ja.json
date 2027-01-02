@@ -731,6 +731,8 @@
       "makingArtifact": "アーティファクトを生成中 · {file}",
       "thinking": "考え中",
       "awaitingApproval": "承認を待っています",
+      "preparingTool": "ツールの呼び出しを準備しています",
+      "preparingAnswer": "回答を準備しています",
       "elapsed": "{seconds}秒",
       "detailsRegion": "この回答の進行過程",
       "retry": "再試行",

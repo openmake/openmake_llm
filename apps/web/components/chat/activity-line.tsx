@@ -75,6 +75,8 @@ function useActivityLabel() {
         return t("thinking.skillsApplying", { skills: a.skills.join(", ") });
       case "artifact":
         return t("activity.makingArtifact", { file: a.fileName });
+      case "preparing":
+        return t(a.making === "tool" ? "activity.preparingTool" : "activity.preparingAnswer");
       default:
         return t("thinking.analyzing");
     }

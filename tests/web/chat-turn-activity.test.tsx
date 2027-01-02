@@ -447,3 +447,47 @@ test('도중 오류는 받은 본문 아래에 — 마지막 턴이 아니거나
     assert.ok(q(doc, 'answer-stopped') === null);
   });
 });
+
+test('보이는 글 없이 만드는 동안 활동 줄이 무엇을 만드는 중인지 말하고, 글·생각·도구·아티팩트가 오거나 끝나면 사라진다', async () => {
+  await withComposer(async (h) => {
+    await sendAndStream(h);
+    const doc = h.view.window.document;
+    const label = () => q(doc, 'activity-label')?.textContent ?? null;
+    let seq = 1;
+    const says = (event: Record<string, unknown>) => h.serverSays({ streamId, seq: (seq += 1), ...event });
+    const making = (m: string) => says({ type: 'system_event', payload: { type: 'generation_progress', message: '', metadata: { making: m } } });
+
+    assert.equal(label(), null, '본문이 흐르는 동안은 알약이다');
+    await making('answer');
+    assert.equal(label(), A.preparingAnswer);
+    await making('tool');
+    assert.equal(label(), A.preparingTool);
+
+    for (const [name, event] of [
+      ['글', { type: 'token', token: '이어서' }],
+      ['생각', { type: 'thinking', token: '생각' }],
+      ['도구 끝', { type: 'mcp_tool_result', toolName: 'web_search', result: '' }],
+      ['아티팩트 끝', { type: 'artifact_end', id: 'a1' }],
+    ] as const) {
+      if (name === '아티팩트 끝') {
+        await says({ type: 'artifact_start', artifact: { id: 'a1', kind: 'code', lang: 'html', title: 'dashboard' } });
+        assert.equal(useAppStore.getState().preparing, null, '아티팩트가 시작되면 비운다');
+        await making('tool');
+        await says({ type: 'artifact_chunk', id: 'a1', delta: '<div>' });
+      }
+      await says(event);
+      assert.equal(useAppStore.getState().preparing, null, name);
+      await making('tool');
+      assert.equal(label(), A.preparingTool, `${name} 뒤에도 다시 보인다`);
+    }
+
+    await says({ type: 'done' });
+    assert.equal(useAppStore.getState().preparing, null, '끝난 턴에 남지 않는다');
+    for (const streaming of [false, true]) {
+      await act(async () => { useAppStore.getState().setPreparing('tool'); useAppStore.getState().setStreaming(streaming); });
+      assert.equal(useAppStore.getState().preparing, null, '턴이 시작되거나 끝나면 비운다');
+    }
+    await act(async () => useAppStore.getState().setStreaming(false));
+    assert.equal(label(), null);
+  }, {}, { withMessages: true });
+});

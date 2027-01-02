@@ -121,7 +121,7 @@ export function turnSummaryIcon(s: TurnSummary): TurnSummaryIcon {
   return "thought";
 }
 
-/** 생성 중 "지금 하는 일" — 승인 대기 > 도구 실행 > 생각 > 에이전트 > 스킬 > 분석 */
+/** 생성 중 "지금 하는 일" — 승인 대기 > 도구 실행 > 아티팩트 > 보이지 않는 것을 만드는 중 > 생각 > 에이전트 > 스킬 > 분석 */
 export type Activity =
   | { kind: "approval" }
   | { kind: "search" }
@@ -132,7 +132,12 @@ export type Activity =
   | { kind: "skills"; skills: string[] }
   /** 아티팩트를 받는 중 — 파일 이름(시안 v2 "아티팩트 만드는 중 · dashboard.html", AR6) */
   | { kind: "artifact"; fileName: string }
+  /** 모델이 만들고 있는데 아직 보일 글이 없다 — 도구 호출의 인자, 또는 그 밖의 답 */
+  | { kind: "preparing"; making: Making }
   | { kind: "analyzing" };
+
+/** 서버의 generation_progress 가 알리는 것 — 도구 호출을 쓰는 중이거나 답을 쓰는 중 */
+export type Making = "tool" | "answer";
 
 export interface ActivityInput {
   approvalPending?: boolean;
@@ -145,15 +150,18 @@ export interface ActivityInput {
   skills?: readonly string[];
   /** 지금 받는 아티팩트의 파일 이름(artifact_start ~ artifact_end) */
   artifactFileName?: string | null;
+  /** 보이는 글 없이 만드는 중인 것 */
+  preparing?: Making | null;
 }
 
-export function currentActivity({ approvalPending, activeTool, thinking, thinkingHeadline, agent, skills = [], artifactFileName }: ActivityInput): Activity {
+export function currentActivity({ approvalPending, activeTool, thinking, thinkingHeadline, agent, skills = [], artifactFileName, preparing }: ActivityInput): Activity {
   if (approvalPending) return { kind: "approval" };
   if (activeTool) {
     const kind = toolKind(activeTool);
     return kind === "other" ? { kind: "tool", tool: activeTool } : { kind };
   }
   if (artifactFileName) return { kind: "artifact", fileName: artifactFileName };
+  if (preparing) return { kind: "preparing", making: preparing };
   if (thinking) {
     const headline = thinkingHeadline?.trim();
     return headline ? { kind: "thinking", headline } : { kind: "thinking" };

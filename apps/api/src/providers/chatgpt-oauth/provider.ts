@@ -325,6 +325,7 @@ export class ChatGPTOAuthProvider implements IProvider {
             for await (const event of stream as unknown as AsyncIterable<ResponsesStreamEvent>) {
                 watchdog.touch();
                 if (aborted || limiter.end()) break;
+                callbacks.onChunk?.();
                 collector.handleEvent(event, callbacks);
                 limiter.note(eventParts(event));
             }
