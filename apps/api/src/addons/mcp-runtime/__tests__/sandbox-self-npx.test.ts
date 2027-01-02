@@ -22,10 +22,16 @@ beforeEach(() => {
     dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'self-npx-')));
     home = path.join(dir, 'home');
     for (const d of [home, path.join(dir, 'fake')]) fs.mkdirSync(d);
+    fake('mktemp', `printf '%s\\n' "$@" > '${path.join(dir, 'mktemp-args')}'\nPATH=/usr/bin:/bin exec mktemp -d '${path.join(dir, 'prefix.XXXXXX')}'`);
 });
-afterEach(() => { for (const d of [dir, ...made.splice(0)]) fs.rmSync(d, { recursive: true, force: true }); });
-/** 시험이 만든 임시 prefix — 컨테이너에서는 컨테이너와 함께 사라진다 */
-const made: string[] = [];
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+/** PATH 맨 앞에 놓는 가짜 명령. 임시 폴더도 가짜 `mktemp` 로 `dir` 안에만 만든다 — 뒷정리는 `dir` 하나만 지운다 */
+function fake(name: string, body: string): string {
+    const file = path.join(dir, 'fake', name);
+    fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return file;
+}
 
 /** 설치본 하나(`_npx/<판>/node_modules/.bin`)를 만들고 그 안의 agentic-flow 경로를 돌려준다 */
 function install(version: string, commands = ['agentic-flow', 'agentdb']): string {
@@ -37,12 +43,10 @@ function install(version: string, commands = ['agentic-flow', 'agentdb']): strin
 
 /** 가짜 npx 로 스크립트를 실제로 돌린다 — `-c` 는 `looked` 를 남기고 `finds` 를 내며(없으면 실패), 서버 실행은 prefix 와 받은 인자를 하나씩 적는다 */
 function start(finds: string | undefined, args = [...HEAD, 'mcp', 'start'], env: Record<string, string> = {}): { prefix: string; args: string[]; linked: Record<string, string> } {
-    fs.writeFileSync(path.join(dir, 'fake/npx'),
-        `#!/bin/sh\nfor a in "$@"; do [ "$a" = -c ] && { : > '${path.join(dir, 'looked')}'; ${finds === undefined ? 'exit 1' : `printf '%s\\n' '${finds}'; exit 0`}; }; done\n`
-        + 'printf \'%s\\0\' "${npm_config_prefix:-}" "$@"\n', { mode: 0o755 });
+    fake('npx', `for a in "$@"; do [ "$a" = -c ] && { : > '${path.join(dir, 'looked')}'; ${finds === undefined ? 'exit 1' : `printf '%s\\n' '${finds}'; exit 0`}; }; done\n`
+        + 'printf \'%s\\0\' "${npm_config_prefix:-}" "$@"');
     const [cmd, ...rest] = wrapWithSelfNpxLink('npx', args)!;
     const out = execFileSync(cmd, rest, { cwd: home, encoding: 'utf8', env: { HOME: home, PATH: `${path.join(dir, 'fake')}:/usr/bin:/bin`, ...env } }).split('\0').slice(0, -1);
-    if (out[0].startsWith('/tmp/omk-self-npx.')) made.push(out[0]);
     return { prefix: out[0], args: out.slice(1), linked: commandsIn(out[0]) };
 }
 
@@ -55,7 +59,8 @@ function commandsIn(prefix: string): Record<string, string> {
 describe('자기 패키지를 npx 로 다시 부르는 서버', () => {
     it('같은 스펙의 설치본을 새 임시 폴더에 잇고 전역 prefix 로 준 뒤 원래 명령을 exec 한다 — stdout 에는 서버 출력만 나간다', () => {
         const r = start(install('3.4.0'));
-        expect(r.prefix).toMatch(/^\/tmp\/omk-self-npx\.\w{6}$/);
+        expect(path.dirname(r.prefix)).toBe(dir);
+        expect(fs.readFileSync(path.join(dir, 'mktemp-args'), 'utf8')).toBe('-d\n/tmp/omk-self-npx.XXXXXX\n');
         expect(r.linked).toEqual({ 'agentic-flow': '3.4.0', agentdb: '3.4.0' });
         expect(r.args).toEqual([...HEAD, 'mcp', 'start']);
     });
@@ -74,12 +79,12 @@ describe('자기 패키지를 npx 로 다시 부르는 서버', () => {
 
     it('임시 폴더를 만들거나 잇다가 실패하면 prefix 없이 종전대로 띄운다', () => {
         const ok = install('3.4.0');
-        for (const tool of ['mktemp', 'mkdir', 'ln']) {
-            const fake = path.join(dir, 'fake', tool);
-            fs.writeFileSync(fake, `#!/bin/sh\nfor last; do :; done\nprintf %s "$last" > '${path.join(dir, 'last')}'\nexit 1\n`, { mode: 0o755 });
+        for (const tool of ['ln', 'mkdir', 'mktemp']) {
+            const called = path.join(dir, `failed-${tool}`);
+            const file = fake(tool, `: > '${called}'\nexit 1`);
             expect(start(ok)).toEqual({ prefix: '', args: [...HEAD, 'mcp', 'start'], linked: {} });
-            if (tool !== 'mktemp') made.push(path.dirname(fs.readFileSync(path.join(dir, 'last'), 'utf8')));
-            fs.rmSync(fake);
+            expect(fs.existsSync(called)).toBe(true);
+            fs.rmSync(file);
         }
     });
 
@@ -169,6 +174,8 @@ describe('자기 패키지를 npx 로 다시 부르는 서버', () => {
             ['npx', ['-y', '--registry', 'https://r.example', 'agentic-flow@3.4.0']],
             ['npx', ['-y', '--yes=false', 'agentic-flow@3.4.0']],
             ['npx', ['-y', '-p', 'agentic-flow']],
+            ['npx', ['-y', '-p']],
+            ['npx', ['-y', '--package=', 'agentic-flow']],
         ] as Array<[string, string[]]>) {
             expect(wrapWithSelfNpxLink(command, args)).toBeUndefined();
             const docker = dockerArgs(command, args);
