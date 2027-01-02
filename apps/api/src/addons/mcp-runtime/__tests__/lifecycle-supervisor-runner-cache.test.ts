@@ -75,7 +75,7 @@ describe('MCPLifecycleSupervisor — 깨진 실행기 캐시', () => {
         await expect(sv.spawnUserServer('u-1', 's-dc')).resolves.toBeDefined();
 
         expect(repair).toHaveBeenCalledTimes(1);
-        expect(repair).toHaveBeenCalledWith('s-dc', expect.any(Error));
+        expect(repair).toHaveBeenCalledWith('s-dc', expect.any(Error), { startId: expect.any(String), stopped: expect.any(Function) });
         expect(factory).toHaveBeenCalledTimes(2);
         expect(rows(repo)).toEqual([
             ['starting', undefined],
