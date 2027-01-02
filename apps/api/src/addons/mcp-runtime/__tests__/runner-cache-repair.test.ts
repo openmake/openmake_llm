@@ -2,9 +2,13 @@
  * 깨진 실행기 캐시 정리 — 서버별 캐시 볼륨의 `npm/_npx/<해시>/` 하나만, 같은 런타임 이미지의 일회용 컨테이너로 (2026-12-20).
  * 인자는 고정 조립이고, 바뀌는 값은 서버 id(볼륨 이름 규칙이 안전화)와 다시 검사한 16진 해시뿐이다.
  */
-import { buildRunnerCacheRepairArgs, repairBrokenRunnerCache } from '../runner-cache-repair';
+import { execFileSync } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { defaultDockerExec, REMOVE_ENTRY_SCRIPT, removeContainers, repairBrokenRunnerCache, runInRunnerCache, runnerCacheContainerArgs } from '../runner-cache-repair';
 import { withStderrCause } from '../connect-error';
-import type { SandboxConfig } from '../sandbox-docker';
+import { buildDockerArgs, MCP_SANDBOX_INSTALLING_LABEL as INSTALLING, sandboxStartLabel, type SandboxConfig } from '../sandbox-docker';
 import { MCP_RUNNER_CACHE_REPAIR } from '../../../config/mcp-runner-cache';
 
 const cfg: SandboxConfig = {
@@ -18,38 +22,61 @@ const brokenAt = (path: string): unknown => withStderrCause(
 );
 const BROKEN = brokenAt('/home/node/.cache/npm/_npx/d48a43ed96baaf3a/package.json');
 
-describe('buildRunnerCacheRepairArgs — 고정 조립', () => {
+const config = () => cfg;
+const valuesOf = (args: string[], flag: string): string[] => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []));
+const removal = (serverId: string, entry: string): string[] => runnerCacheContainerArgs(serverId, cfg, REMOVE_ENTRY_SCRIPT, [entry], ['l=1']);
+
+describe('runnerCacheContainerArgs — 고정 조립', () => {
     it('네트워크·권한 없이, 같은 비root 사용자·읽기 전용 rootfs 로, 그 서버 캐시 볼륨 하나만 붙여 그 폴더 하나만 지운다', () => {
-        expect(buildRunnerCacheRepairArgs('srv-1', 'd48a43ed96baaf3a', cfg)).toEqual([
+        expect(removal('srv-1', 'd48a43ed96baaf3a')).toEqual([
             'run', '--rm', '--network', 'none',
             '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
             '--pids-limit', String(MCP_RUNNER_CACHE_REPAIR.PIDS_LIMIT),
             '--memory', MCP_RUNNER_CACHE_REPAIR.MEMORY, '--memory-swap', MCP_RUNNER_CACHE_REPAIR.MEMORY,
             '--cpus', MCP_RUNNER_CACHE_REPAIR.CPUS,
             '--user', '1000:1000', '--read-only',
-            '--label', 'openmake.role=mcp-sandbox', '--label', 'openmake.pid=4321',
+            '--label', 'openmake.role=mcp-sandbox', '--label', 'openmake.pid=4321', '--label', 'l=1',
             '-v', 'openmake-mcp-cache-srv-1:/home/node/.cache',
-            '--entrypoint', 'rm',
-            'openmake-mcp-runtime:latest', '-rf', '--', '/home/node/.cache/npm/_npx/d48a43ed96baaf3a',
+            '--entrypoint', 'sh',
+            'openmake-mcp-runtime:latest', '-c', REMOVE_ENTRY_SCRIPT, 'sh', '/home/node/.cache/npm/_npx', 'd48a43ed96baaf3a',
         ]);
     });
 
+    it('그 폴더만 지운다 — 그 폴더가 든 자리가 링크면 아무것도 지우지 않고 실패한다', () => {
+        const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'npx-repair-')));
+        try {
+            for (const d of ['_npx/abc/node_modules', '_npx/def', 'outside/_npx/abc', 'outside/abc']) fs.mkdirSync(path.join(root, d), { recursive: true });
+            fs.symlinkSync(path.join(root, 'outside'), path.join(root, 'link'));
+            const remove = (dir: string): unknown => execFileSync('sh', ['-c', REMOVE_ENTRY_SCRIPT, 'sh', path.join(root, dir), 'abc'], { stdio: 'ignore' });
+            for (const dir of ['link', 'link/_npx', 'none']) expect(() => remove(dir)).toThrow();
+            expect(fs.existsSync(path.join(root, 'outside/abc')) && fs.existsSync(path.join(root, 'outside/_npx/abc'))).toBe(true);
+            remove('_npx');
+            expect(fs.readdirSync(path.join(root, '_npx'))).toEqual(['def']);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('서버 id 의 위험한 글자는 볼륨 이름 규칙(서버를 띄울 때와 같은)이 안전화한다', () => {
-        const args = buildRunnerCacheRepairArgs('../x:/etc', 'abc', cfg);
+        const args = removal('../x:/etc', 'abc');
         expect(args[args.indexOf('-v') + 1]).toBe('openmake-mcp-cache-.._x__etc:/home/node/.cache');
     });
 
     it.each(['', '..', '.', 'abc/def', '../abc', 'ABC', 'xyz', 'abc ', `${'a'.repeat(65)}`, 'abc\n'])('16진 한 단계가 아닌 이름(%j)은 조립하지 않는다', (entry) => {
-        expect(() => buildRunnerCacheRepairArgs('srv-1', entry, cfg)).toThrow(/지울 수 없는 실행기 캐시 폴더 이름/);
+        expect(() => removal('srv-1', entry)).toThrow(/실행기 캐시 폴더 이름이 아니다/);
     });
 });
 
 describe('repairBrokenRunnerCache', () => {
-    it('깨진 npx 캐시 — 정리 컨테이너를 한 번 돌리고 치운 폴더 이름을 돌려준다', async () => {
-        const dockerExec = jest.fn().mockResolvedValue(undefined);
-        await expect(repairBrokenRunnerCache('srv-1', BROKEN, { config: () => cfg, dockerExec })).resolves.toEqual({ repaired: true, entry: 'd48a43ed96baaf3a' });
-        expect(dockerExec).toHaveBeenCalledTimes(1);
-        expect(dockerExec).toHaveBeenCalledWith('/usr/local/bin/docker', buildRunnerCacheRepairArgs('srv-1', 'd48a43ed96baaf3a', cfg), MCP_RUNNER_CACHE_REPAIR.TIMEOUT_MS);
+    it('깨진 npx 캐시 — 정리 컨테이너를 한 번 돌리고, 없어진 것을 확인한 뒤 치운 폴더 이름을 돌려준다', async () => {
+        const dockerExec = jest.fn().mockResolvedValue('');
+        await expect(repairBrokenRunnerCache('srv-1', BROKEN, { config, dockerExec })).resolves.toEqual({ repaired: true, entry: 'd48a43ed96baaf3a' });
+        const [[docker, run, timeout], [, ps]] = dockerExec.mock.calls as Array<[string, string[], number]>;
+        expect([docker, timeout, dockerExec.mock.calls.length]).toEqual(['/usr/local/bin/docker', MCP_RUNNER_CACHE_REPAIR.TIMEOUT_MS, 2]);
+        expect(run.slice(run.indexOf('--entrypoint'))).toEqual(removal('srv-1', 'd48a43ed96baaf3a').slice(run.indexOf('--entrypoint')));
+        // 다른 서버의 설치를 정리할 때 함께 없어지지 않게 설치 라벨은 붙이지 않는다
+        expect(valuesOf(run, '--label')).toEqual(['openmake.role=mcp-sandbox', 'openmake.pid=4321', expect.stringMatching(/^openmake\.startId=[0-9a-f-]{36}$/)]);
+        expect(valuesOf(ps, '--filter')).toEqual([`label=${valuesOf(run, '--label')[2]}`, 'label=openmake.pid=4321']);
     });
 
     it('샌드박스가 꺼진 설치(호스트 npx)는 건드리지 않고 이유만 돌려준다', async () => {
@@ -85,5 +112,69 @@ describe('repairBrokenRunnerCache', () => {
         const other = withStderrCause(new Error('MCP error -32000: Connection closed'), 'Error: Cannot find module \'/app/index.js\'');
         await expect(repairBrokenRunnerCache('srv-1', other, { config: () => cfg, dockerExec })).resolves.toEqual({ repaired: false, reason: 'not_broken_npx_cache' });
         expect(dockerExec).not.toHaveBeenCalled();
+    });
+});
+
+describe('defaultDockerExec', () => {
+    it('종료 신호를 무시하는 명령도 제한 시간에 끝낸다', async () => {
+        await expect(defaultDockerExec('/bin/sh', ['-c', 'trap "" TERM; i=0; while [ $i -lt 50 ]; do i=$((i+1)); sleep 0.1; done'], 200)).rejects.toThrow();
+    }, 3000);
+});
+
+describe('runInRunnerCache', () => {
+    it('명령이 실패해도 그 컨테이너가 없어진 것을 확인한 뒤에 실패한다', async () => {
+        const log: string[] = [];
+        let left = 'cc\n';
+        const dockerExec = jest.fn(async (_d: string, args: string[]) => {
+            log.push(args[0]);
+            if (args[0] === 'run') throw new Error('timed out');
+            if (args[0] === 'rm') { left = ''; return ''; }
+            return left;
+        });
+        await expect(runInRunnerCache('s', 'true', ['abc'], { config, dockerExec })).rejects.toThrow('timed out');
+        expect(log).toEqual(['run', 'ps', 'rm', 'ps']);
+    });
+
+    it('명령이 끝났어도 컨테이너가 남으면 실패다', async () => {
+        const dockerExec = jest.fn(async (_d: string, args: string[]) => (args[0] === 'ps' ? 'cc\n' : 'out'));
+        await expect(runInRunnerCache('s', 'true', ['abc'], { config, dockerExec, sleep: async () => undefined })).rejects.toThrow(/사라지지 않는다: cc/);
+    });
+});
+
+describe('removeContainers', () => {
+    it('실패한 시작의 컨테이너는 그 시작의 라벨로만 찾는다 — 같은 서버의 다른 시작은 걸리지 않는다', async () => {
+        const dockerExec = jest.fn().mockResolvedValue('');
+        await removeContainers(sandboxStartLabel('mine'), { config, dockerExec });
+        const wanted = valuesOf(dockerExec.mock.calls[0][1] as string[], '--filter').map((f) => f.replace(/^label=/, ''));
+        expect(wanted).toEqual(['openmake.startId=mine', 'openmake.pid=4321']);
+        const found = (startId: string): boolean => {
+            const labels = valuesOf(buildDockerArgs({ command: 'npx', args: ['-y', 'a'], serverId: 's', network: 'none', startId }, cfg), '--label');
+            return wanted.every((w) => labels.includes(w));
+        };
+        expect([found('mine'), found('other')]).toEqual([true, false]);
+    });
+
+    const LIST = ['ps', '-aq', '--filter', 'label=openmake.installing=true', '--filter', 'label=openmake.pid=4321'];
+
+    it('이 프로세스가 설치하려고 띄운 컨테이너만 찾아 없애고, 없어진 것을 확인한다', async () => {
+        const dockerExec = jest.fn().mockResolvedValueOnce('aa\nbb\n').mockResolvedValueOnce('').mockResolvedValueOnce('\n');
+        await removeContainers(INSTALLING, { config, dockerExec });
+        expect(dockerExec.mock.calls.map((c) => c[1])).toEqual([LIST, ['rm', '-f', 'aa', 'bb'], LIST]);
+        // 설치할 때만 붙는 라벨이다 — 평소 컨테이너는 걸리지 않는다
+        const labels = (installing?: boolean) => valuesOf(buildDockerArgs({ command: 'npx', args: ['-y', 'a'], serverId: 's', network: 'none', installing }, cfg), '--label');
+        for (const l of LIST.filter((a) => a.startsWith('label='))) expect(labels(true)).toContain(l.replace(/^label=/, ''));
+        expect(labels().join()).not.toContain('installing');
+    });
+
+    it('이미 사라지는 중이라 지우기가 실패해도 없어졌으면 된다', async () => {
+        const dockerExec = jest.fn().mockResolvedValueOnce('aa\n').mockRejectedValueOnce(new Error('removal already in progress')).mockResolvedValueOnce('');
+        await expect(removeContainers(INSTALLING, { config, dockerExec })).resolves.toBeUndefined();
+    });
+
+    it('끝내 남아 있거나 확인하지 못하면 던진다 — 다음 설치와 겹치지 않게', async () => {
+        const sleep = jest.fn().mockResolvedValue(undefined);
+        const stuck = jest.fn(async (_d: string, args: string[]) => (args[0] === 'ps' ? 'aa\n' : ''));
+        await expect(removeContainers(INSTALLING, { config, dockerExec: stuck, sleep })).rejects.toThrow(/aa/);
+        await expect(removeContainers(INSTALLING, { config, dockerExec: jest.fn().mockRejectedValue(new Error('no daemon')), sleep })).rejects.toThrow('no daemon');
     });
 });

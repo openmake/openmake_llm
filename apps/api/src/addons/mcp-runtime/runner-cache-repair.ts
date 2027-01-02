@@ -7,7 +7,7 @@
  *
  * 지우는 방법 — 호스트의 볼륨 경로를 직접 만지지 않는다. 서버를 띄울 때와 같은 런타임 이미지의 일회용 컨테이너를
  * 네트워크 없이(--network none)·권한 없이(cap-drop ALL, no-new-privileges)·같은 비root 사용자로·읽기 전용 rootfs 로
- * 띄우고, 그 서버의 캐시 볼륨 하나만 붙여 `rm -rf -- <캐시>/npm/_npx/<해시>` 하나를 실행한다. 인자는 고정 조립이고
+ * 띄우고, 그 서버의 캐시 볼륨 하나만 붙여 `_npx` 로 들어가 `rm -rf -- ./<해시>` 하나를 실행한다(링크면 하지 않는다). 인자는 고정 조립이고
  * 바뀌는 값은 서버 id(볼륨 이름 규칙이 안전화)와 16진 해시(다시 검사)뿐이다. 고아 컨테이너 라벨을 붙여, 이 프로세스가
  * 정리 중에 죽어도 부팅 스윕(reapOrphanSandboxContainers)이 거둔다.
  *
@@ -17,12 +17,14 @@
  * @module mcp/runner-cache-repair
  */
 import { execFile } from 'child_process';
+import { randomUUID } from 'crypto';
 import {
     defaultSandboxConfig, sandboxCacheVolumeName, type SandboxConfig,
-    MCP_SANDBOX_PID_LABEL_KEY, MCP_SANDBOX_ROLE_LABEL, SANDBOX_CACHE_DIR,
+    MCP_SANDBOX_PID_LABEL_KEY, MCP_SANDBOX_ROLE_LABEL, SANDBOX_CACHE_DIR, sandboxStartLabel,
 } from './sandbox-docker';
 import { brokenNpxCache } from './connect-error';
 import { MCP_NPX_CACHE_ENTRY_RE, MCP_RUNNER_CACHE_REPAIR } from '../../config/mcp-runner-cache';
+import { MCP_INSTALL_RECOVERY } from '../../config/mcp-install-recovery';
 
 /** 컨테이너 안 npm 캐시 — 서버를 띄울 때 주는 NPM_CONFIG_CACHE(sandbox-docker buildDockerArgs)와 같은 자리 */
 export const SANDBOX_NPM_CACHE_DIR = `${SANDBOX_CACHE_DIR}/npm`;
@@ -52,43 +54,82 @@ export const MCP_RUNNER_CACHE_REPAIRED_NOTE = 'runner cache repaired';
 
 type RepairContainerConfig = Pick<SandboxConfig, 'image' | 'cacheVolume' | 'user' | 'ownerPid'>;
 
-/** PURE: 그 서버의 캐시 볼륨 하나만 붙인 일회용 컨테이너에서 `entrypoint` 를 돌리는 docker 인자. */
-export function runnerCacheContainerArgs(serverId: string, cfg: RepairContainerConfig, entrypoint: string, args: string[]): string[] {
+/**
+ * `$1`(npm 캐시의 `_npx`)로 들어간다. 그 폴더나 위의 폴더가 링크면(들어가 보니 다른 곳이면) 실패한다. 이어지는 명령은 상대 경로만
+ * 쓴다 — 들어온 뒤에 경로가 바뀌어도 다른 곳을 지우지 않는다.
+ */
+export const ENTER_NPX_DIR = 'cd -P -- "$1" && [ "$(pwd -P)" = "$1" ]';
+export const REMOVE_ENTRY_SCRIPT = `${ENTER_NPX_DIR} && rm -rf -- "./$2"`;
+
+/** PURE: 그 서버의 캐시 볼륨 하나만 붙인 일회용 컨테이너에서 `script`(`$1` 은 `_npx`, `$2` 부터 `args`)를 돌리는 docker 인자. */
+export function runnerCacheContainerArgs(serverId: string, cfg: RepairContainerConfig, script: string, args: string[], labels: string[]): string[] {
+    if (!MCP_NPX_CACHE_ENTRY_RE.test(args[0] ?? '')) throw new Error(`실행기 캐시 폴더 이름이 아니다: ${JSON.stringify(args[0])}`);
     const limits = MCP_RUNNER_CACHE_REPAIR;
     return [
         'run', '--rm', '--network', 'none',
         '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
         '--pids-limit', String(limits.PIDS_LIMIT), '--memory', limits.MEMORY, '--memory-swap', limits.MEMORY, '--cpus', limits.CPUS,
         '--user', cfg.user, '--read-only',
-        '--label', MCP_SANDBOX_ROLE_LABEL, '--label', `${MCP_SANDBOX_PID_LABEL_KEY}=${cfg.ownerPid}`,
+        ...[MCP_SANDBOX_ROLE_LABEL, `${MCP_SANDBOX_PID_LABEL_KEY}=${cfg.ownerPid}`, ...labels].flatMap((l) => ['--label', l]),
         '-v', `${sandboxCacheVolumeName(serverId, cfg.cacheVolume)}:${SANDBOX_CACHE_DIR}`,
         // 이미지의 진입 스크립트를 거치지 않는다
-        '--entrypoint', entrypoint,
-        cfg.image, ...args,
+        '--entrypoint', 'sh',
+        cfg.image, '-c', script, 'sh', `${SANDBOX_NPM_CACHE_DIR}/_npx`, ...args,
     ];
 }
 
-/**
- * PURE: 정리 컨테이너의 docker 인자 — 고정 조립(유닛 시험 대상). 폴더 이름이 16진 한 단계가 아니면 throw.
- */
-export function buildRunnerCacheRepairArgs(serverId: string, entry: string, cfg: RepairContainerConfig): string[] {
-    if (!MCP_NPX_CACHE_ENTRY_RE.test(entry)) throw new Error(`지울 수 없는 실행기 캐시 폴더 이름: ${JSON.stringify(entry)}`);
-    // rm 하나만 — 옵션 끝(--) 뒤에 고정 경로
-    return runnerCacheContainerArgs(serverId, cfg, 'rm', ['-rf', '--', `${SANDBOX_NPM_CACHE_DIR}/_npx/${entry}`]);
-}
-
 /** 테스트 주입용 — 미지정 시 환경의 샌드박스 설정과 실제 docker */
-interface RunnerCacheRepairDeps {
+export interface RunnerCacheRepairDeps {
     config?: () => SandboxConfig;
-    dockerExec?: (dockerPath: string, args: string[], timeoutMs: number) => Promise<unknown>;
+    dockerExec?: (dockerPath: string, args: string[], timeoutMs: number) => Promise<string>;
+    sleep?: (ms: number) => Promise<void>;
 }
 
-/** docker 명령 한 번 — 표준 출력을 돌려준다 */
+const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/**
+ * docker 명령 한 번 — 표준 출력을 돌려준다. 제한 시간을 넘기면 SIGKILL 로 끝낸다: `docker run` 은 SIGTERM 을 컨테이너로 넘기기만 해서,
+ * 컨테이너가 무시하면 명령도 끝나지 않는다. 남은 컨테이너는 부른 쪽이 없앤다(removeContainers).
+ */
 export function defaultDockerExec(dockerPath: string, args: string[], timeoutMs: number): Promise<string> {
     return new Promise((resolve, reject) => {
-        execFile(dockerPath, args, { encoding: 'utf-8', timeout: timeoutMs }, (err, stdout, stderr) =>
+        execFile(dockerPath, args, { encoding: 'utf-8', timeout: timeoutMs, killSignal: 'SIGKILL' }, (err, stdout, stderr) =>
             (err ? reject(new Error(String(stderr || err.message).trim())) : resolve(stdout)));
     });
+}
+
+/**
+ * 이 프로세스가 띄운 것 가운데 `label` 이 붙은 컨테이너를 없애고, 없어진 것을 확인한다. 남아 있거나 확인하지 못하면 throw.
+ * docker 명령이 끝난 것으로는 모자라다 — 입력이 닫혀도 끝나지 않는 서버나 제한 시간을 넘긴 명령은 컨테이너가 남는다(sandbox-bootstrap 실사례).
+ */
+export async function removeContainers(label: string, deps: RunnerCacheRepairDeps = {}): Promise<void> {
+    const { enabled, dockerPath, ownerPid } = (deps.config ?? defaultSandboxConfig)();
+    if (!enabled || !dockerPath) return;
+    const docker = (args: string[]): Promise<string> => (deps.dockerExec ?? defaultDockerExec)(dockerPath, args, MCP_INSTALL_RECOVERY.DOCKER_TIMEOUT_MS);
+    for (let attempt = 0; ; attempt++) {
+        const left = (await docker(['ps', '-aq', '--filter', `label=${label}`, '--filter', `label=${MCP_SANDBOX_PID_LABEL_KEY}=${ownerPid}`])).split(/\s+/).filter(Boolean);
+        if (left.length === 0) return;
+        if (attempt >= MCP_INSTALL_RECOVERY.REMOVE_ATTEMPTS) throw new Error(`컨테이너가 사라지지 않는다: ${left.join(' ')}`);
+        if (attempt > 0) await (deps.sleep ?? defaultSleep)(MCP_INSTALL_RECOVERY.REMOVE_RETRY_MS);
+        // `--rm` 이라 스스로 사라지는 중이면 실패한다 — 없어졌는지는 다음 바퀴가 본다
+        await docker(['rm', '-f', ...left]).catch(() => undefined);
+    }
+}
+
+/**
+ * 그 서버의 캐시 볼륨에서 `script` 를 돌리고 출력을 돌려준다. 성공이든 실패든 컨테이너가 없어진 것을 확인한 뒤에 끝난다 — 시간 초과로
+ * 실패한 정리가 뒤늦게 이어져 다음 설치와 겹치지 않게. 실패했거나 확인하지 못하면 throw.
+ */
+export async function runInRunnerCache(serverId: string, script: string, args: string[], deps: RunnerCacheRepairDeps = {}, labels: string[] = []): Promise<string> {
+    const cfg = (deps.config ?? defaultSandboxConfig)();
+    if (!cfg.dockerPath) throw new Error('docker 를 찾지 못했다');
+    const own = sandboxStartLabel(randomUUID());
+    const command = runnerCacheContainerArgs(serverId, cfg, script, args, [own, ...labels]);
+    try {
+        return await (deps.dockerExec ?? defaultDockerExec)(cfg.dockerPath, command, MCP_RUNNER_CACHE_REPAIR.TIMEOUT_MS);
+    } finally {
+        await removeContainers(own, deps);
+    }
 }
 
 /**
@@ -103,8 +144,7 @@ export async function repairBrokenRunnerCache(serverId: string, error: unknown, 
     if (broken.cacheDir !== SANDBOX_NPM_CACHE_DIR) return { repaired: false, reason: 'outside_sandbox_cache', detail: broken.cacheDir };
     if (!cfg.dockerPath) return { repaired: false, reason: 'docker_unavailable' };
     try {
-        const args = buildRunnerCacheRepairArgs(serverId, broken.entry, cfg);
-        await (deps.dockerExec ?? defaultDockerExec)(cfg.dockerPath, args, MCP_RUNNER_CACHE_REPAIR.TIMEOUT_MS);
+        await runInRunnerCache(serverId, REMOVE_ENTRY_SCRIPT, [broken.entry], deps);
         return { repaired: true, entry: broken.entry };
     } catch (e) {
         return { repaired: false, reason: 'failed', detail: e instanceof Error ? e.message : String(e) };

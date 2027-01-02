@@ -19,5 +19,14 @@ export const MCP_INSTALL_RECOVERY = {
     CLOCK_MARGIN_MS: parseInt(process.env.MCP_INSTALL_RECOVERY_CLOCK_MARGIN_MS || '', 10) || 2000,
 } as const;
 
+/**
+ * npx 가 설치하는 동안만 설치 폴더에 두는 잠금 폴더(npm 11 libnpmexec). 스스로 끝나면 지우고, 강제로 죽으면 남는다 — 설치하다
+ * 죽었다는 증거다. 남은 잠금은 60초 동안 다른 npx 가 그 폴더에 들어오지 못하게 하고, 잡고 있는 npx 는 1초마다 시각을 고친다.
+ */
+export const NPX_INSTALL_LOCK = 'concurrency.lock';
+
+/** 레지스트리의 패키지 스펙(`이름`·`이름@판`) — 폴더·파일·주소 스펙은 npx 가 설치 폴더 이름을 다르게 정한다 */
+export const NPX_REGISTRY_SPEC_RE = /^(?:@[\w.-]+\/)?\w[\w.-]*(?:@[^\s/:]+)?$/;
+
 /** 메모리 부족이었는지 물어볼 연결 실패 — 띄운 프로세스가 죽거나 답하지 않은 것. 띄우기 전에 거절한 것은 묻지 않는다 */
 export const MCP_INSTALL_RECOVERY_CODES: ReadonlySet<McpConnectErrorCode> = new Set<McpConnectErrorCode>(['process_exited', 'timeout', 'unknown']);

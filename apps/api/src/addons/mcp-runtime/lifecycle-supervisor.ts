@@ -471,7 +471,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
                     cacheRepaired = true;
                     const entry = await this.repairRunnerCache(userId, serverId, e);
                     note = entry === null ? null : `${MCP_RUNNER_CACHE_REPAIRED_NOTE}: npx=${entry}`;
-                } else if (!installTried && config.transport_type === 'stdio' && MCP_INSTALL_RECOVERY_CODES.has(classified.code) && await this.installs.ranOutOfMemory(started.startId, startedAt)) {
+                } else if (!installTried && config.transport_type === 'stdio' && MCP_INSTALL_RECOVERY_CODES.has(classified.code) && await this.installs.ranOutOfMemory(started, startedAt)) {
                     installTried = true;
                     note = await this.installs.finish(started, run, () => run.stopped || this.isClosing());
                 }
@@ -491,7 +491,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
                 }
                 throw failure;
             }
-            if (run.stopped) {
+            if (run.stopped || this.isClosing()) {
                 await closeQuietly(client);
                 throw stopped();
             }

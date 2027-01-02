@@ -1,14 +1,13 @@
 /**
- * 설치하다 메모리 상한에 걸려 죽은 서버 — docker 의 oom 기록으로 알아보고, 끝나지 않은 npx 설치만 치운다.
+ * 설치하다 메모리 상한에 걸려 죽은 서버 — docker 의 기록으로 알아보고, 끊긴 것이 확인된 npx 설치 하나만 치운다.
  */
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { clearUnfinishedInstalls, ranOutOfMemory, removeContainers, UNFINISHED_NPX_CLEANUP_SCRIPT } from '../install-recovery';
-import { buildDockerArgs, MCP_SANDBOX_INSTALLING_LABEL as INSTALLING, sandboxStartLabel, type SandboxConfig } from '../sandbox-docker';
+import { clearInterruptedInstall, installTarget, INTERRUPTED_INSTALL_SCRIPT, npxInstallEntry, ranOutOfMemory } from '../install-recovery';
+import { buildDockerArgs, type SandboxConfig } from '../sandbox-docker';
 import { toUserPoolClientConfig } from '../runtime-boot';
-import { MCP_RUNNER_CACHE_REPAIR } from '../../../config/mcp-runner-cache';
 import { MCP_INSTALL_RECOVERY } from '../../../config/mcp-install-recovery';
 
 const cfg: SandboxConfig = {
@@ -59,84 +58,139 @@ describe('ranOutOfMemory', () => {
     });
 });
 
-describe('clearUnfinishedInstalls', () => {
-    it('네트워크·권한 없는 일회용 컨테이너에 그 서버의 캐시 볼륨만 붙인다', async () => {
-        const dockerExec = jest.fn().mockResolvedValue('');
-        await clearUnfinishedInstalls('srv-1', { config, dockerExec });
-        const [, args, timeout] = dockerExec.mock.calls[0] as [string, string[], number];
-        expect(timeout).toBe(MCP_RUNNER_CACHE_REPAIR.TIMEOUT_MS);
-        expect(args.slice(0, 8)).toEqual(['run', '--rm', '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges']);
-        expect(valuesOf(args, '-v')).toEqual(['c-srv-1:/home/node/.cache']);
-        expect(args).toContain('--read-only');
-        expect(args.slice(args.indexOf('--entrypoint'))).toEqual(['--entrypoint', 'sh', 'img', '-c', UNFINISHED_NPX_CLEANUP_SCRIPT, 'sh', '/home/node/.cache/npm/_npx']);
+describe('npxInstallEntry', () => {
+    it('npx 가 만드는 폴더 이름과 같다 (npm 11.21.3 실측)', () => {
+        expect(npxInstallEntry('npx', ['-y', 'cowsay@1.6.0'])).toBe('e3e1d528ee105f80');
+        expect(npxInstallEntry('npx', ['-y', 'agentdb@3.10.1', 'mcp', 'start'])).toBe('6a39ee5cfaebd648');
+        expect(npxInstallEntry('npx', ['--yes', '--package=agentdb@3.10.1', '-c', 'agentdb mcp'])).toBe('6a39ee5cfaebd648');
     });
 
-    it('package.json 이 없는 설치만 지운다 — 끝난 설치와 링크가 가리키는 곳은 그대로다', () => {
-        const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'npx-clean-')));
-        try {
-            const npx = path.join(root, '_npx');
-            for (const d of ['done', 'half', 'half two']) fs.mkdirSync(path.join(npx, d, 'node_modules'), { recursive: true });
-            fs.writeFileSync(path.join(npx, 'done/package.json'), '{}');
-            fs.mkdirSync(path.join(root, 'outside'));
-            fs.writeFileSync(path.join(root, 'outside/keep'), 'x');
-            fs.symlinkSync(path.join(root, 'outside'), path.join(npx, 'link'));
-            const clean = (dir: string): void => { execFileSync('sh', ['-c', UNFINISHED_NPX_CLEANUP_SCRIPT, 'sh', dir]); };
-            clean(npx);
-            expect(fs.readdirSync(npx)).toEqual(['done']);
-            expect(fs.readFileSync(path.join(root, 'outside/keep'), 'utf8')).toBe('x');
-            // 그 폴더나 위의 폴더가 링크면 가리키는 곳을 건드리지 않는다
-            fs.mkdirSync(path.join(root, 'outside/_npx/theirs'), { recursive: true });
-            fs.mkdirSync(path.join(root, 'outside/mine'));
-            fs.symlinkSync(path.join(root, 'outside'), path.join(root, 'npx-link'));
-            clean(path.join(root, 'npx-link'));
-            clean(path.join(root, 'npx-link/_npx'));
-            expect(fs.readdirSync(path.join(root, 'outside')).sort()).toEqual(['_npx', 'keep', 'mine']);
-            expect(fs.readdirSync(path.join(root, 'outside/_npx'))).toEqual(['theirs']);
-            // 비었거나 없는 폴더에서도 끝난다
-            fs.rmSync(path.join(npx, 'done'), { recursive: true });
-            clean(npx);
-            clean(path.join(root, 'none'));
-        } finally {
-            fs.rmSync(root, { recursive: true, force: true });
-        }
+    it('패키지가 여럿이면 차례와 상관없이 같다', () => {
+        const entry = npxInstallEntry('npx', ['-p', 'b', '--package', '@s/a@^1.0.0', 'run']);
+        expect(entry).toMatch(/^[0-9a-f]{16}$/);
+        expect(npxInstallEntry('npx', ['-p', '@s/a@^1.0.0', '-p', 'b', 'run'])).toBe(entry);
+    });
+
+    it.each([
+        ['uvx', ['mcp-server-fetch']], ['node', ['a.js']], ['sh', ['-c', 'npx -y a']], ['npx', []], ['npx', ['-y', './local']], ['npx', ['-y', '/abs']],
+        ['npx', ['-y', 'file:x']], ['npx', ['-y', 'https://h.example/a.tgz']], ['npx', ['-y', 'user/repo']], ['npx', ['-p', 'a', '-p', '.', 'run']],
+    ])('%s %j 은 정하지 않는다', (command, args) => {
+        expect(npxInstallEntry(command, args)).toBeUndefined();
     });
 });
 
-describe('removeContainers', () => {
-    it('실패한 시작의 컨테이너는 그 시작의 라벨로만 찾는다 — 같은 서버의 다른 시작은 걸리지 않는다', async () => {
-        const dockerExec = jest.fn().mockResolvedValue('');
-        await removeContainers(sandboxStartLabel('mine'), { config, dockerExec });
-        const wanted = valuesOf(dockerExec.mock.calls[0][1] as string[], '--filter').map((f) => f.replace(/^label=/, ''));
-        expect(wanted).toEqual(['openmake.startId=mine', 'openmake.pid=4321']);
-        const found = (startId: string): boolean => {
-            const labels = valuesOf(buildDockerArgs({ command: 'npx', args: ['-y', 'a'], serverId: 's', network: 'none', startId }, cfg), '--label');
-            return wanted.every((w) => labels.includes(w));
-        };
-        expect([found('mine'), found('other')]).toEqual([true, false]);
+describe('installTarget', () => {
+    const target = (memory: string, args = ['-y', 'agentdb@3.10.1']): string | undefined => installTarget({ command: 'npx', args }, { config: () => ({ ...cfg, memory }) });
+
+    it('상한이 올라갈 때만 대상이다 — 이미 같거나 크거나 없으면 아니다', () => {
+        expect(target('512m')).toBe('6a39ee5cfaebd648');
+        for (const memory of ['2g', '2048m', '3g', '0']) expect(target(memory)).toBeUndefined();
+        expect(installTarget({ command: 'uvx', args: ['a'] }, { config })).toBeUndefined();
+        expect(installTarget({ command: null, args: null }, { config })).toBeUndefined();
+    });
+});
+
+describe('INTERRUPTED_INSTALL_SCRIPT', () => {
+    let root: string;
+    beforeEach(() => { root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'npx-clean-'))); });
+    afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+    const at = (...p: string[]): string => path.join(root, ...p);
+    const run = (dir: string, entry: string, lock = ''): string => execFileSync('sh', ['-c', INTERRUPTED_INSTALL_SCRIPT, 'sh', at(dir), entry, lock], { encoding: 'utf8' }).trim();
+
+    it('잠금이 남은 폴더 하나만 지운다', () => {
+        for (const d of ['_npx/aa/concurrency.lock', '_npx/aa/node_modules/x', '_npx/bb/concurrency.lock', '_npx/cc/node_modules', '_npx/.cleared-aa/old']) fs.mkdirSync(at(d), { recursive: true });
+        fs.writeFileSync(at('_npx/file'), '');
+        const lock = run('_npx', 'aa');
+        expect(lock).toMatch(/^\d+ \d+$/);
+        expect(fs.existsSync(at('_npx/aa'))).toBe(true);
+        expect(run('_npx', 'aa', lock)).toBe('cleared');
+        expect(fs.readdirSync(at('_npx')).sort()).toEqual(['bb', 'cc', 'file']);
     });
 
-    const LIST = ['ps', '-aq', '--filter', 'label=openmake.installing=true', '--filter', 'label=openmake.pid=4321'];
-
-    it('이 프로세스가 설치하려고 띄운 컨테이너만 찾아 없애고, 없어진 것을 확인한다', async () => {
-        const dockerExec = jest.fn().mockResolvedValueOnce('aa\nbb\n').mockResolvedValueOnce('').mockResolvedValueOnce('\n');
-        await removeContainers(INSTALLING, { config, dockerExec });
-        expect(dockerExec.mock.calls.map((c) => c[1])).toEqual([LIST, ['rm', '-f', 'aa', 'bb'], LIST]);
-        // 설치할 때만 붙는 라벨이다 — 평소 컨테이너는 걸리지 않는다
-        const labels = (installing?: boolean) => valuesOf(buildDockerArgs({ command: 'npx', args: ['-y', 'a'], serverId: 's', network: 'none', installing }, cfg), '--label');
-        for (const l of LIST.filter((a) => a.startsWith('label='))) expect(labels(true)).toContain(l.replace(/^label=/, ''));
-        expect(labels().join()).not.toContain('installing');
+    it('끝난 설치(잠금 없음)나 없는 폴더는 그대로다', () => {
+        fs.mkdirSync(at('_npx/aa/node_modules'), { recursive: true });
+        for (const entry of ['aa', 'bb']) expect([run('_npx', entry), run('_npx', entry, '1 1')]).toEqual(['', '']);
+        expect(run('none', 'aa')).toBe('');
+        expect(fs.readdirSync(at('_npx/aa'))).toEqual(['node_modules']);
     });
 
-    it('이미 사라지는 중이라 지우기가 실패해도 없어졌으면 된다', async () => {
-        const dockerExec = jest.fn().mockResolvedValueOnce('aa\n').mockRejectedValueOnce(new Error('removal already in progress')).mockResolvedValueOnce('');
-        await expect(removeContainers(INSTALLING, { config, dockerExec })).resolves.toBeUndefined();
+    it('잠금이 그사이 바뀌었으면(다른 npx 가 잡았으면) 지우지 않는다', () => {
+        fs.mkdirSync(at('_npx/aa/concurrency.lock'), { recursive: true });
+        fs.utimesSync(at('_npx/aa/concurrency.lock'), 1000, 1000);
+        const lock = run('_npx', 'aa');
+        fs.utimesSync(at('_npx/aa/concurrency.lock'), 1001, 1001);
+        expect(run('_npx', 'aa', lock)).toBe('');
+        expect(fs.existsSync(at('_npx/aa/concurrency.lock'))).toBe(true);
     });
 
-    it('끝내 남아 있거나 확인하지 못하면 던진다 — 다음 설치와 겹치지 않게', async () => {
-        const sleep = jest.fn().mockResolvedValue(undefined);
-        const stuck = jest.fn(async (_d: string, args: string[]) => (args[0] === 'ps' ? 'aa\n' : ''));
-        await expect(removeContainers(INSTALLING, { config, dockerExec: stuck, sleep })).rejects.toThrow(/aa/);
-        await expect(removeContainers(INSTALLING, { config, dockerExec: jest.fn().mockRejectedValue(new Error('no daemon')), sleep })).rejects.toThrow('no daemon');
+    it('설치 폴더·그 위의 폴더·잠금이 링크면 아무것도 하지 않는다', () => {
+        for (const d of ['out/aa/concurrency.lock', 'out/_npx/aa/concurrency.lock', '_npx/bb']) fs.mkdirSync(at(d), { recursive: true });
+        fs.symlinkSync(at('out'), at('link'));
+        fs.symlinkSync(at('out/aa'), at('_npx/aa'));
+        fs.symlinkSync(at('out/aa/concurrency.lock'), at('_npx/bb/concurrency.lock'));
+        for (const [dir, entry] of [['link', 'aa'], ['link/_npx', 'aa'], ['_npx', 'aa'], ['_npx', 'bb']]) expect(run(dir, entry)).toBe('');
+        expect([fs.existsSync(at('out/aa/concurrency.lock')), fs.existsSync(at('out/_npx/aa/concurrency.lock'))]).toEqual([true, true]);
+    });
+});
+
+describe('clearInterruptedInstall', () => {
+    /** 정리 컨테이너의 답(잠금 보기 → 지우기)과 볼륨을 쓰는 컨테이너를 정한다 */
+    function docker(over: { lock?: string; users?: string; cleared?: string; fail?: 'inspect' | 'users' | 'clear'; stuck?: boolean } = {}) {
+        const log: string[] = [];
+        const dockerExec = jest.fn(async (_d: string, args: string[]): Promise<string> => {
+            const step = args[0] === 'run' ? (args[args.length - 1] === '' ? 'inspect' : 'clear') : valuesOf(args, '--filter').some((f) => f.startsWith('volume=')) ? 'users' : args[0];
+            log.push(step);
+            if (step === over.fail) throw new Error(`${step} failed`);
+            if (step === 'inspect') return `${over.lock ?? '7 100'}\n`;
+            if (step === 'users') return `${over.users ?? ''}\n`;
+            if (step === 'clear') return `${over.cleared ?? 'cleared'}\n`;
+            return step === 'ps' && over.stuck ? 'cc\n' : '';
+        });
+        return { log, dockerExec, clear: (stopped = () => false) => clearInterruptedInstall('srv-1', 'abc', stopped, { config, dockerExec, sleep: async () => undefined }) };
+    }
+
+    it('잠금을 보고, 볼륨을 쓰는 컨테이너가 없음을 본 뒤, 그 잠금일 때만 지운다 — 정리 컨테이너마다 없어진 것을 확인한다', async () => {
+        const t = docker();
+        await expect(t.clear()).resolves.toBe(true);
+        expect(t.log).toEqual(['inspect', 'ps', 'users', 'clear', 'ps']);
+        const runs = t.dockerExec.mock.calls.map(([, args]) => args).filter((a) => a[0] === 'run');
+        expect(runs.map((a) => a.slice(-4))).toEqual(['', '7 100'].map((lock) => ['sh', '/home/node/.cache/npm/_npx', 'abc', lock]));
+        for (const a of runs) {
+            expect(a.slice(0, 8)).toEqual(['run', '--rm', '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges']);
+            expect([a.includes('--read-only'), valuesOf(a, '-v')]).toEqual([true, ['c-srv-1:/home/node/.cache']]);
+            expect(valuesOf(a, '--label')).toContain('openmake.installing=true');
+        }
+        // 이 프로세스의 것만이 아니라 그 볼륨을 쓰는 모든 컨테이너를 본다
+        expect(t.dockerExec.mock.calls[2][1]).toEqual(['ps', '-aq', '--filter', 'volume=c-srv-1']);
+    });
+
+    it('끊긴 설치가 아니면 지우지 않는다', async () => {
+        const t = docker({ lock: '' });
+        await expect(t.clear()).resolves.toBe(false);
+        expect(t.log).toEqual(['inspect', 'ps']);
+    });
+
+    it('같은 볼륨을 쓰는 컨테이너가 있거나, 멈췄거나, 잠금이 바뀌었으면 지우지 않는다', async () => {
+        const used = docker({ users: 'dd' });
+        await expect(used.clear()).resolves.toBe(false);
+        const stopped = docker();
+        await expect(stopped.clear(() => true)).resolves.toBe(false);
+        for (const t of [used, stopped]) expect(t.log).toEqual(['inspect', 'ps', 'users']);
+        await expect(docker({ cleared: '' }).clear()).resolves.toBe(false);
+    });
+
+    it.each(['inspect', 'users', 'clear'] as const)('%s 가 실패하면 알 수 없으므로 던진다', async (fail) => {
+        await expect(docker({ fail }).clear()).rejects.toThrow(`${fail} failed`);
+    });
+
+    it('정리 컨테이너가 사라지지 않으면 던진다', async () => {
+        await expect(docker({ stuck: true }).clear()).rejects.toThrow(/사라지지 않는다/);
+    });
+
+    it('격리를 쓰지 않으면 하지 않는다', async () => {
+        const dockerExec = jest.fn();
+        await expect(clearInterruptedInstall('s', 'abc', () => false, { config: () => ({ ...cfg, enabled: false }), dockerExec })).resolves.toBe(false);
+        expect(dockerExec).not.toHaveBeenCalled();
     });
 });
 
@@ -163,6 +217,16 @@ describe('설치를 마칠 때의 메모리 상한', () => {
         } finally {
             delete process.env.MCP_SANDBOX_INSTALL_MEMORY;
         }
+    });
+
+    it('설치용은 메모리 상한과 라벨만 다르다 — 네트워크·권한·사용자·볼륨·환경은 평소와 같다', () => {
+        const input = { command: 'npx', args: ['-y', 'ruflo'], env: { A: 'b' }, serverId: 's', network: 'none' as const, startId: 'x' };
+        const plain = buildDockerArgs(input, cfg);
+        const installing = buildDockerArgs({ ...input, installing: true }, cfg);
+        const label = installing.indexOf('openmake.installing=true');
+        expect(installing[label - 1]).toBe('--label');
+        installing.splice(label - 1, 2);
+        expect(installing.map((a) => (a === '2g' ? '512m' : a))).toEqual(plain);
     });
 
     it('감독기의 설정이 클라이언트 설정까지 간다', () => {

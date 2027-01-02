@@ -47,12 +47,12 @@ function memoryBytes(s: string): number {
 
 const DEFAULT_MEMORY = '1g';
 
-/** PURE: 기본 상한을 `set`(읽지 못하면 `fallback`)까지 올린다 — 기본 상한이 더 크거나 없으면(`0`) 기본 그대로 */
+/** PURE: 기본 상한을 `set`(읽지 못하면 `fallback`)까지 올린다 — 기본 상한이 그 이상이거나 없으면(`0`) 기본 그대로 */
 export function raiseMemory(base: string, set: string | undefined, fallback: string): string {
     const wanted = (set ?? '').trim();
     const own = memoryBytes(wanted) > 0 ? wanted : fallback;
     const baseBytes = memoryBytes(base);
-    return baseBytes === 0 || baseBytes > memoryBytes(own) ? base : own;
+    return baseBytes === 0 || baseBytes >= memoryBytes(own) ? base : own;
 }
 
 /** PURE: 이 서버의 메모리 상한 — 대상이 아니면 undefined (No-Hardcoding — env override) */
