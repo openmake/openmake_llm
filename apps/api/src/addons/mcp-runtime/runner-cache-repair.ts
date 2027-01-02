@@ -108,7 +108,8 @@ export function defaultDockerExec(dockerPath: string, args: string[], timeoutMs:
  */
 export async function removeContainers(label: string, deps: RunnerCacheRepairDeps = {}): Promise<void> {
     const { enabled, dockerPath, ownerPid } = (deps.config ?? defaultSandboxConfig)();
-    if (!enabled || !dockerPath) return;
+    // 부른 쪽은 격리를 켠 채 띄운 것의 라벨만 준다 — 조회할 수 없으면 없어졌다고 볼 수 없다
+    if (!enabled || !dockerPath) throw new Error('docker 로 조회할 수 없어 컨테이너가 없어졌는지 확인하지 못했다');
     const docker = (args: string[]): Promise<string> => (deps.dockerExec ?? defaultDockerExec)(dockerPath, args, MCP_INSTALL_RECOVERY.DOCKER_TIMEOUT_MS);
     for (let attempt = 0; ; attempt++) {
         const left = (await docker(['ps', '-aq', '--filter', `label=${label}`, '--filter', `label=${MCP_SANDBOX_PID_LABEL_KEY}=${ownerPid}`])).split(/\s+/).filter(Boolean);

@@ -223,4 +223,10 @@ describe('removeContainers', () => {
         await expect(removeContainers(MINE, { config, dockerExec: stuck, sleep })).rejects.toThrow(/aa/);
         await expect(removeContainers(MINE, { config, dockerExec: jest.fn().mockRejectedValue(new Error('no daemon')), sleep })).rejects.toThrow('no daemon');
     });
+
+    it.each([['docker 를 찾지 못하면', { dockerPath: null }], ['격리가 꺼져 있으면', { enabled: false }]])('%s 조회하지 못한 것이므로 던진다', async (_name, over) => {
+        const dockerExec = jest.fn().mockResolvedValue('');
+        await expect(removeContainers(MINE, { config: () => ({ ...cfg, ...over }), dockerExec })).rejects.toThrow(/확인하지 못했다/);
+        expect(dockerExec).not.toHaveBeenCalled();
+    });
 });
