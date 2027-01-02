@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.247.0](https://github.com/openmake/openmake_llm/compare/v1.246.0...v1.247.0) (2027-01-02)
+
+
+### ✨ 기능
+
+* **mcp:** 도구 목록이 명령 인자에 쓸 수 없는 글자를 미리 알린다 ([a5b2e94](https://github.com/openmake/openmake_llm/commit/a5b2e94dacbdd71eb11944511a552c683602f1d2))
+* **mcp:** 도구 목록이 명령 인자에 쓸 수 없는 글자를 미리 알린다 ([7f73ec0](https://github.com/openmake/openmake_llm/commit/7f73ec088072f2dad805adcf25447cb4ec930a43))
+
+
+### 🐛 버그 수정
+
+* **mcp:** 도구 호출의 재시도가 그사이 해제한 서버를 다시 띄우지 않는다 ([6c91114](https://github.com/openmake/openmake_llm/commit/6c911143f79e9cdf234242240fce69c0386c5935))
+* **mcp:** 도구 호출이 서버 시작을 기다리는 시간에도 제한과 중지가 닿는다 ([78b0231](https://github.com/openmake/openmake_llm/commit/78b0231b55281e17f166bbed9c91f88a7f578424))
+* **mcp:** 도구 호출이 서버 시작을 기다리는 시간에도 제한과 중지가 닿는다 ([b530da3](https://github.com/openmake/openmake_llm/commit/b530da36448740b71a488b976399619728220ebd))
+* **mcp:** 막는 글자 안내를 고정 문구로 하고 검사가 보는 자리를 모두 따라간다 ([da72d18](https://github.com/openmake/openmake_llm/commit/da72d18964e966f8e77d3586d3e8d886d61d798f))
+* **mcp:** 막는 글자 안내를 붙일 때 스키마를 훑는 양을 목록 하나로 제한한다 ([dec75ce](https://github.com/openmake/openmake_llm/commit/dec75ce4ce5602e2747f5673f8464dd26f3d4d42))
+* **mcp:** 목록의 JSON 이 한도보다 길면 스키마를 훑지 않고 조건을 단 안내를 붙인다 ([7db65fd](https://github.com/openmake/openmake_llm/commit/7db65fdd1af89975c85b10cd48fc91a5625b8301))
+* **mcp:** 연결이 끊긴 도구 호출은 다시 불러도 되는 때에만 자동으로 재시도한다 ([8f0a935](https://github.com/openmake/openmake_llm/commit/8f0a93582393f6230086ba406782e56107606ad5))
+
 ## [1.246.0](https://github.com/openmake/openmake_llm/compare/v1.245.0...v1.246.0) (2027-01-02)
 
 
