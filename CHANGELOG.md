@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.243.3](https://github.com/openmake/openmake_llm/compare/v1.243.2...v1.243.3) (2027-01-02)
+
+
+### 🐛 버그 수정
+
+* **mcp:** 깨진 npx 캐시를 치운 뒤의 재설치를 상한을 올려 마친다 ([f6f46e1](https://github.com/openmake/openmake_llm/commit/f6f46e1f3a52ce3f4ad56704ace5e349c06b5d16))
+* **mcp:** 깨진 npx 캐시를 치운 뒤의 재설치만 상한을 올려 마친다 ([77099c8](https://github.com/openmake/openmake_llm/commit/77099c888510bf2e1570e134914109788afa9bb6))
+* **mcp:** 설치 컨테이너가 사라진 것을 확인하고, 기다리는 시작은 바로 멈춘다 ([7ce0ac6](https://github.com/openmake/openmake_llm/commit/7ce0ac6b44fd4827f87ee66aac02025c0aecc5e4))
+* **mcp:** 설치가 끊긴 것이 확인된 npx 서버만 설치를 마쳐 준다 ([4d14d6a](https://github.com/openmake/openmake_llm/commit/4d14d6abdd20cf16da8227d503491820255559e5))
+* **mcp:** 설치하다 메모리 상한에 걸린 서버를 스스로 다시 띄운다 ([aa077c6](https://github.com/openmake/openmake_llm/commit/aa077c6957b60fc2b0bc4e36ac881102ffba4591))
+* **mcp:** 설치하며 띄운 컨테이너는 없어진 것을 확인할 때까지 기억한다 ([adfce6e](https://github.com/openmake/openmake_llm/commit/adfce6ea863387ba41fb8688a1d659d7feae634f))
+* **mcp:** 시작마다 컨테이너를 구별해, 실패한 시작의 것만 없애고 설치를 마친다 ([76f7c8b](https://github.com/openmake/openmake_llm/commit/76f7c8bf6af521278c0833e483a29a8f2b8e24c9))
+
 ## [1.243.2](https://github.com/openmake/openmake_llm/compare/v1.243.1...v1.243.2) (2027-01-02)
 
 
