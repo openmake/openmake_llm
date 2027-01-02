@@ -105,6 +105,11 @@ it('상한에 닿지 않은 답은 그대로다', async () => {
     expect((await ask()).result).toMatchObject({ content: '하나 둘 셋', finishReason: 'stop' });
 });
 
+it('상류가 길이로 끝낸 답의 깨진 도구 호출은 깨졌다고 알린다', async () => {
+    answer = (res) => { open(res, `${ROLE}${toolArgs('{"a":"쓰다 만', true)}${sse({}, 'length')}`); res.end('data: [DONE]\n\n'); };
+    expect((await ask()).result?.toolCalls).toMatchObject([{ name: 't', argumentsInvalid: true }]);
+});
+
 it('먼저 조용해지면 무응답으로 끝난다', async () => {
     MODEL_CALL_LIMITS.MAX_MS = 2000;
     answer = (res) => open(res, ROLE + TEXT);

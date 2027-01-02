@@ -25,6 +25,15 @@ describe('요청에 싣는 출력 상한', () => {
     });
 });
 
+it('사용자가 먼저 중지했으면 그 뒤에 넘은 상한은 까닭이 아니다', () => {
+    const stop = new AbortController();
+    const limiter = createCallLimiter({ model: 'm', signal: stop.signal });
+    stop.abort();
+    for (let i = 0; i <= MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS; i++) limiter.note('a');
+    limiter.dispose();
+    expect([limiter.end(), limiter.signal.aborted]).toEqual([undefined, true]);
+});
+
 describe('되풀이 판정', () => {
     const { REPETITION_CHARS: SPAN, REPETITION_MAX_PERIOD_CHARS: PERIOD } = MODEL_CALL_LIMITS;
     const feed = (text: string): string | undefined => {
