@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [repeat-1, repeat-2, repeat-3]
+        name: [repeat-1, repeat-2, repeat-3, repeat-4, repeat-5, repeat-6]
 
     services:
       postgres:

@@ -213,6 +213,9 @@ const DB_TEST_RE = new RegExp(DB_TEST_PATH_PATTERN);
 // without TEST_DATABASE_URL (pg refuses to connect) and with the worker count of jest.config.js.
 // Workers, not in band: jest.config's workerIdleMemoryLimit replaces them, while in band the memory of 1000+ suites
 // piles up in one process until the heap limit kills it.
+// A test that takes 2s alone took 10s at the worst moment beside the other group. The default limit only ends a hang, so it is wider
+// here; limits that a test sets or asserts itself stay as they are.
+const JEST_TEST_TIMEOUT_MS = 30_000;
 export function jestGroups(tests, env) {
   const withoutDatabase = { ...env };
   delete withoutDatabase.TEST_DATABASE_URL;
@@ -237,7 +240,7 @@ export async function runFeatures(files, options = {}) {
       await all(groups.map(async group => {
         const timer = phaseTimer({ seconds: phases.seconds });
         timer.start(group.name);
-        try { await run(process.execPath, [resolve(root, 'node_modules/jest/bin/jest.js'), '--config', 'apps/api/jest.config.js', ...group.args, '--json', '--outputFile', group.report, '--runTestsByPath', ...group.tests], { env: group.env }); }
+        try { await run(process.execPath, [resolve(root, 'node_modules/jest/bin/jest.js'), '--config', 'apps/api/jest.config.js', ...group.args, `--testTimeout=${JEST_TEST_TIMEOUT_MS}`, '--json', '--outputFile', group.report, '--runTestsByPath', ...group.tests], { env: group.env }); }
         finally { timer.end(); }
       }));
       const results = mergeReports(groups.map(group => JSON.parse(readFileSync(group.report))), tests);

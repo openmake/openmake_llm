@@ -432,7 +432,10 @@ test('database tests run one at a time on the test database, the others beside t
     assert.deepEqual([db.files, unit.files], [[jest.paths[1]], [jest.paths[0], jest.paths[2]]]);
     assert.deepEqual([db.database, unit.database], ['postgresql://test', undefined]);
     assert.equal(db.args.includes('--maxWorkers=1'), true);
-    for (const { args } of [db, unit]) assert.equal(args.includes('--runInBand') || args.includes('-i'), false);
+    for (const { args } of [db, unit]) {
+      assert.equal(args.includes('--runInBand') || args.includes('-i'), false);
+      assert.equal(args.includes('--testTimeout=30000'), true);
+    }
     assert.equal(report.jestSuites.count, 3);
     assert.deepEqual(Object.keys(report.phases).sort(), ['jest', 'jest-db', 'select']);
   } finally { rmSync(jest.root, { recursive: true, force: true }); }
