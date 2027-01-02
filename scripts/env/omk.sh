@@ -1420,7 +1420,8 @@ LLAMA_START
 # 앱은 LLM_BASE_URL 하나만 본다. 그 뒤에서 로컬 vLLM·BYOK 업스트림을 묶는 게이트웨이를 환경마다 따로 띄운다 —
 # <env>/litellm/{venv,litellm.config.yaml,litellm.env,start_litellm.sh}, PM2 openmake-litellm[-env], 127.0.0.1 전용.
 # config 는 레포의 scripts/vllm/litellm.config.yaml 그대로다(호스트별 값은 전부 os.environ) — 호스트마다 다른 것은
-# litellm.env(600) 뿐이다: QWEN_VLLM_API_BASE · BGE_VLLM_API_BASE(예비 BGE_STANDBY_API_BASE·BGE_STANDBY_API_KEY) · VLLM_API_KEY · LITELLM_MASTER_KEY(=앱의 LLM_API_KEY).
+# litellm.env(600) 뿐이다: QWEN_VLLM_API_BASE · BGE_VLLM_API_BASE(예비 BGE_STANDBY_API_BASE·BGE_STANDBY_API_KEY) · VLLM_API_KEY · LITELLM_MASTER_KEY(=앱의 LLM_API_KEY)
+# · 음성 STT_API_BASE·STT_API_KEY·TTS_API_BASE·TTS_API_KEY.
 # --llm-base-url/--llm-api-key/--llm-model 은 "게이트웨이 뒤의 업스트림"이다 — 앱은 언제나 자기 환경의 게이트웨이만 본다.
 # 빼려면 --no-litellm. 실패는 설치를 멈추지 않는다.
 litellm_dir()      { printf '%s/%s/litellm' "$OMK_ROOT" "$1"; }
@@ -1515,10 +1516,41 @@ litellm_render_config() { # $1=레포 config $2=litellm.env $3=출력 [$4=값이
             }
             done = 1 }' "$1" > "$tmp" && mv "$tmp" "$3" )
 }
+# 게이트웨이의 시작 스크립트. 빈 주소는 닫힌 포트로, 빈 키는 unset 으로 채운다 — 비우면 LiteLLM 이 기본 주소(외부 공급자)나
+# 부모 환경의 OPENAI_API_KEY 를 쓴다. 음성은 부모 환경에 남은 옛 값도 지우고 읽는다(config 에 넣을지는 litellm.env 만 보고 정한다).
+litellm_write_start() { # $1=env $2=포트
+    local d f; d="$(litellm_dir "$1")"; f="$d/start_litellm.sh"
+    cat > "$f.new" <<LITELLM_START || { rm -f "$f.new"; return 1; }
+#!/usr/bin/env bash
+# omk 가 만든 파일 — 직접 고치지 말 것 ('omk env start $1'·'omk env update $1' 가 다시 쓴다). 값은 litellm.env 에.
+set -euo pipefail
+unset STT_API_BASE STT_API_KEY TTS_API_BASE TTS_API_KEY
+set -a; . "$d/litellm.env"; set +a
+: "\${QWEN_VLLM_API_BASE:=http://127.0.0.1:9/v1}" "\${BGE_VLLM_API_BASE:=http://127.0.0.1:9/v1}" "\${VLLM_API_KEY:=unset}"
+: "\${BGE_STANDBY_API_BASE:=http://127.0.0.1:9/v1}" "\${BGE_STANDBY_API_KEY:=unset}"
+: "\${STT_API_BASE:=http://127.0.0.1:9/v1}" "\${STT_API_KEY:=unset}" "\${TTS_API_BASE:=http://127.0.0.1:9/v1}" "\${TTS_API_KEY:=unset}"
+: "\${ACESTEP_API_BASE:=http://127.0.0.1:9/v1}" "\${ACESTEP_CHAT_URL:=http://127.0.0.1:9/v1/chat/completions}"
+export QWEN_VLLM_API_BASE BGE_VLLM_API_BASE BGE_STANDBY_API_BASE BGE_STANDBY_API_KEY VLLM_API_KEY ACESTEP_API_BASE ACESTEP_CHAT_URL
+export STT_API_BASE STT_API_KEY TTS_API_BASE TTS_API_KEY
+exec "$d/venv/bin/litellm" --config "$d/litellm.config.yaml" --host 127.0.0.1 --port $2
+LITELLM_START
+    chmod 700 "$f.new" && mv "$f.new" "$f"
+}
+litellm_start_port() { # $1=litellm dir → 이미 준비된 게이트웨이의 포트(없으면 빈 글)
+    sed -nE 's/.*--port ([0-9]+)$/\1/p' "$1/start_litellm.sh" 2>/dev/null | tail -1 || true
+}
+# 이미 있는 시작 스크립트를 지금 판으로 바꾼다(포트는 그대로). config 보다 먼저 부른다 — 빈 값을 막지 않는 옛 스크립트에 새 항목이 들어가지 않게.
+litellm_refresh_start() { # $1=env $2=llm dir → 못 바꾸면 1 — 그때는 config 도 바꾸지 않는다
+    local d port; d="$(litellm_dir "$1")"
+    [[ -f "$d/start_litellm.sh" ]] || return 0
+    port="$(litellm_start_port "$d")"; [[ -n "$port" ]] || port="$(dotenv_get "$2/.env" OMK_LITELLM_PORT)"
+    [[ -n "$port" ]] && litellm_write_start "$1" "$port"
+}
 # 손으로 고친 litellm.env 를 config 사본에 반영한다('env start') — 넣는 항목이 값의 유무에 달렸다. 실패하면 기존 사본을 그대로 쓴다.
 litellm_rerender() { # $1=env $2=llm dir
     local d src; d="$(litellm_dir "$1")"; src="$2/scripts/vllm/litellm.config.yaml"
     [[ -x "$d/start_litellm.sh" && -f "$d/litellm.env" && -f "$src" ]] || return 0
+    litellm_refresh_start "$1" "$2" || { log_warn "게이트웨이 시작 스크립트를 다시 만들지 못했습니다 — config 도 기존 것을 그대로 씁니다 (디스크 공간과 앱 .env 의 OMK_LITELLM_PORT 확인)"; return 0; }
     # 앱은 이미 떠 있다 — 라이브러리가 없어도(die) 여기서 끝내지 않고 게이트웨이를 기존 config 로 띄운다
     ( dgx_lib_require "$2"; litellm_render_config "$src" "$d/litellm.env" "$d/litellm.config.yaml" "$(litellm_standby_mismatch "$src" "$d/litellm.env")" ) || log_warn "LiteLLM config 를 다시 만들지 못했습니다 — 기존 것을 그대로 씁니다"
 }
@@ -1607,25 +1639,15 @@ litellm_ensure() { # $1=llm dir $2=env [$3=QWEN base $4=BGE base $5=vLLM key $6=
     if [[ -n "${6:-}" && -n "${8:-}" ]]; then
         dotenv_set "$lenv" OMK_UPSTREAM_API_BASE "$6"; dotenv_set "$lenv" OMK_UPSTREAM_API_KEY "${7:-none}"; dotenv_set "$lenv" OMK_UPSTREAM_MODEL "$8"
     fi
+    litellm_refresh_start "$env" "$ldir" || die "게이트웨이 시작 스크립트를 다시 만들지 못했습니다 — 디스크 공간과 $envf 의 OMK_LITELLM_PORT 를 확인하고 다시 실행하세요 (기존 config·게이트웨이는 그대로)"
     skip="$(litellm_standby_mismatch "$ldir/scripts/vllm/litellm.config.yaml" "$lenv")"
     litellm_render_config "$ldir/scripts/vllm/litellm.config.yaml" "$lenv" "$d/litellm.config.yaml" "$skip" \
         || die "LiteLLM config 를 만들지 못했습니다 — $lenv 의 OMK_DGX_MODEL·OMK_UPSTREAM_MODEL 을 고친 뒤 다시 실행하세요 (기존 config·게이트웨이는 그대로)"
     port="$(dotenv_get "$envf" OMK_LITELLM_PORT)"
     # .env 에 없으면 이미 준비된 게이트웨이의 포트를 이어 쓴다 — 같은 게이트웨이를 쓰는 다른 설치본(작업 클론이 둘일 때)의 주소가 바뀌지 않게.
-    [[ -n "$port" ]] || port="$(sed -nE 's/.*--port ([0-9]+)$/\1/p' "$d/start_litellm.sh" 2>/dev/null | tail -1 || true)"
+    [[ -n "$port" ]] || port="$(litellm_start_port "$d")"
     if [[ -z "$port" ]]; then port="$(find_free_port "$OMK_LITELLM_PORT_BASE")" || { log_warn "LiteLLM 빈 포트 탐색 실패"; return 0; }; fi
-    cat > "$d/start_litellm.sh" <<LITELLM_START
-#!/usr/bin/env bash
-# omk 가 만든 파일 — 직접 고치지 말 것 ('omk env update $env' 가 다시 쓴다). 값은 litellm.env 에.
-set -euo pipefail
-set -a; . "$lenv"; set +a
-: "\${QWEN_VLLM_API_BASE:=http://127.0.0.1:9/v1}" "\${BGE_VLLM_API_BASE:=http://127.0.0.1:9/v1}" "\${VLLM_API_KEY:=unset}"
-: "\${BGE_STANDBY_API_BASE:=http://127.0.0.1:9/v1}" "\${BGE_STANDBY_API_KEY:=unset}"
-: "\${ACESTEP_API_BASE:=http://127.0.0.1:9/v1}" "\${ACESTEP_CHAT_URL:=http://127.0.0.1:9/v1/chat/completions}"
-export QWEN_VLLM_API_BASE BGE_VLLM_API_BASE BGE_STANDBY_API_BASE BGE_STANDBY_API_KEY VLLM_API_KEY ACESTEP_API_BASE ACESTEP_CHAT_URL
-exec "$d/venv/bin/litellm" --config "$d/litellm.config.yaml" --host 127.0.0.1 --port $port
-LITELLM_START
-    chmod 700 "$d/start_litellm.sh"
+    litellm_write_start "$env" "$port" || die "게이트웨이 시작 스크립트를 쓰지 못했습니다 — $d"
     litellm_pm2_start "$env" || return 0
     for ((i = 0; i < 45; i++)); do
         [[ "$(curl -s -o /dev/null -w '%{http_code}' -m 3 "http://127.0.0.1:$port/health/liveliness" 2>/dev/null)" == "200" ]] && break; sleep 2

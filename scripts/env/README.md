@@ -275,7 +275,7 @@ Base 에는 웹 검색을 끄는 스위치가 아직 없다(모델은 오프라�
 `LITELLM_MASTER_KEY`)·`OMK_LITELLM_PORT` 가 채워진다.
 
 - **config 는 레포의 `scripts/vllm/litellm.config.yaml` 그대로** 복사한다(`update` 때마다). 호스트마다 다른 값은 `litellm.env`(600) 뿐이다 —
-  `QWEN_VLLM_API_BASE` · `BGE_VLLM_API_BASE` · `VLLM_API_KEY`(임베딩 예비 서버는 [아래](#임베딩-모델--자기-키가-없는-사용자도-문서를-쓰게)). 설치 때 `--qwen-vllm-base U --bge-vllm-base U --vllm-api-key K` 로 주거나,
+  `QWEN_VLLM_API_BASE` · `BGE_VLLM_API_BASE` · `VLLM_API_KEY`(임베딩 예비 서버는 [아래](#임베딩-모델--자기-키가-없는-사용자도-문서를-쓰게), 음성은 [음성 모델](#음성-모델--서버가-가진-음성-인식합성)). 설치 때 `--qwen-vllm-base U --bge-vllm-base U --vllm-api-key K` 로 주거나,
   나중에 파일에 넣고 `omk env start <env>`. 비어 있어도 게이트웨이는 뜨고 BYOK 경로는 동작한다(요약에 `[할 일]` 이 나온다).
 - **vLLM 이 없는 호스트**(Ollama 만 있는 개발 PC 등)도 자기 게이트웨이를 거친다: `--llm-base-url U --llm-api-key K --llm-model M` 은
   "게이트웨이 뒤의 업스트림"이다. 값은 `litellm.env` 의 `OMK_UPSTREAM_*` 에 기억되고, 환경의 config 사본에 그 모델 한 항목이 추가된다
@@ -326,6 +326,28 @@ omk 없이 `scripts/vllm/litellm.config.yaml` 을 손으로 옮겨 쓰는 게이
 - 에이전트 작업의 도구 선별은 사용자마다 하루 400번(도구 25,600개)까지 부른다(`AGENT_TASK_DYNAMIC_TOOLS_EMBED_FILL_DAILY_CALLS_LOCAL`). 몇 사람이 임베딩 서버를 내내 차지하지 않게 하는 상한이다.
 - 주 서버가 꺼진 것이 아니라 답 없이 멈추면, 쉬는 60초가 끝날 때마다 한 호출이 45초를 기다린 뒤 예비로 간다. 기한이 그보다 짧은 기능(도구 선별 3초, 검색 재정렬 2.5초)은 그 호출만 임베딩 없이 진행한다. 멈춘 서버는 내려 두는 편이 낫다 — 꺼져 있으면 바로 넘어간다.
 - 두 서버가 다 실패하면 게이트웨이가 둘을 쉬게 하고 그동안 429 를 준다. 앱은 이것을 한도로 보지 않고, 서버가 돌아오면 바로 다시 쓴다.
+
+### 음성 모델 — 서버가 가진 음성 인식·합성
+
+레포 config 에 음성 인식(`qwen3-asr-0.6b`)과 합성(`qwen3-tts-0.6b`) 항목이 있고, 주소와 키만 `litellm.env` 로 준다. 둘 중 하나만 켜도 된다.
+**주소를 적으면 이 환경 사용자의 녹음과 글이 그 서버로 간다** — 받아도 되는 서버만 적는다.
+
+| `litellm.env` | 뜻 |
+|---|---|
+| `STT_API_BASE` · `STT_API_KEY` | 음성 인식 서버(`http://<호스트>:<포트>/v1`)와 키. `/v1/audio/transcriptions` 를 `response_format=json` 으로 부른다 |
+| `TTS_API_BASE` · `TTS_API_KEY` | 음성 합성 서버와 키. `/v1/audio/speech` 를 모델 이름 `qwen3-tts` 로 부른다 |
+
+주소가 없으면 항목 자체가 없다. 키를 비우면 `unset` 이라는 글자를 보낸다 — 키를 읽지 않는 서버면 그대로 둔다. `VLLM_API_KEY` 는 음성 서버로 가지 않는다.
+
+1. `~/.openmake/<env>/litellm/litellm.env` 에 주소와 키를 적는다.
+2. `omk env start <env>`(작업 클론의 `local` 은 `omk dev setup`) — config 와 시작 스크립트를 다시 만들고 게이트웨이를 다시 띄운다. 앱의 모델 목록에는 5분 안에 나온다.
+3. 관리자 → 모델 배정에서 음성 인식(`audio.transcribe`)과 음성 합성(`audio.speech`)을 고른다. 개인 배정이 있는 사용자는 자기 것이 이긴다.
+   앱이 모델 목록을 게이트웨이에서 읽지 않는 설정이면 `LLM_LOCAL_MODELS_JSON` 에 `{"id":"qwen3-asr-0.6b","displayName":"Qwen3-ASR","description":"STT","role":"capability"}` 처럼 적는다.
+
+끌 때는 거꾸로 한다: 배정(전역·개인)을 먼저 해제하고, 주소를 지우고, 2번을 다시 한다. 배정을 남긴 채 주소를 지우면 그 기능의 호출이 실패한다.
+
+- 합성 서버가 `mp3`·`wav` 만 내면 다른 형식(`opus`·`aac`·`flac`)의 요청은 실패한다. 앱의 기본값은 `mp3` 다.
+- 앱은 음성 인식을 180초, 합성을 120초 기다린다. 여러 환경이 한 음성 서버를 같이 쓰면 서로의 요청을 기다린다.
 
 ## 기본 모델 — 아무것도 주지 않아도 채팅이 된다
 

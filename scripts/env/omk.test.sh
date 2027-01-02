@@ -293,11 +293,13 @@ litellm_render_config "$LX/repo.yaml" "$LX/l.env" "$LX/out.yaml"; ok "litellm co
 printf 'OMK_UPSTREAM_MODEL=qwen3.5:397b-cloud\n' > "$LX/l.env"; litellm_render_config "$LX/repo.yaml" "$LX/l.env" "$LX/out.yaml"
 eq "litellm config: 업스트림 모델 한 항목 추가" "$(grep -c 'model_name' "$LX/out.yaml")|$(grep -c 'openai/qwen3.5:397b-cloud' "$LX/out.yaml")|$(grep -c 'os.environ/OMK_UPSTREAM_API_BASE' "$LX/out.yaml")" "2|1|1"
 # DGX 채팅 모델 전환(OMK_DGX_MODEL) — 실제 레포 config 로 본다. 새 이름이 정식 항목, 옛 이름·gpt-3.5-turbo 는 같은 upstream 호환 라우트.
-# 임베딩(bge-m3)은 주·예비 배포 둘이고, 주소가 있는 것만 들어간다 — RN 은 둘 다 없을 때의 항목 수.
-RC="$HERE/../vllm/litellm.config.yaml"; RN="$(( $(grep -c 'model_name:' "$RC") - 2 ))"
+# 임베딩(bge-m3) 주·예비와 음성 인식·합성은 주소가 있는 것만 들어간다 — RN 은 하나도 없을 때의 항목 수.
+RC="$HERE/../vllm/litellm.config.yaml"; RO="$(grep -A1 -E '^  # omk:only-if-env [A-Z0-9_]+$' "$RC" | grep -c 'model_name:')"; RN="$(( $(grep -c 'model_name:' "$RC") - RO ))"
+eq "litellm config: 주소가 있어야 들어가는 항목" "$(sed -nE 's/^  # omk:only-if-env ([A-Z0-9_]+)$/\1/p' "$RC" | paste -sd, -)|$RO" "BGE_VLLM_API_BASE,BGE_STANDBY_API_BASE,STT_API_BASE,TTS_API_BASE|4"
 BG1='BGE_VLLM_API_BASE=http://127.0.0.1:18791/v1'; BG2='BGE_STANDBY_API_BASE=https://standby.example/v1'
-printf 'OMK_DGX_MODEL=qwen3.8-flash-next\n%s\n%s\n' "$BG1" "$BG2" > "$LX/l.env"; litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" >/dev/null
-ok "litellm config: 기본 DGX 모델이고 임베딩 주소가 둘 다 있으면 레포 것 그대로" 'cmp -s "$RC" "$LX/out.yaml"'
+SP1='STT_API_BASE=http://127.0.0.1:18792/v1'; SP2='TTS_API_BASE=http://127.0.0.1:18793/v1'
+printf 'OMK_DGX_MODEL=qwen3.8-flash-next\n%s\n%s\n%s\n%s\n' "$BG1" "$BG2" "$SP1" "$SP2" > "$LX/l.env"; litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" >/dev/null
+ok "litellm config: 기본 DGX 모델이고 임베딩·음성 주소가 모두 있으면 레포 것 그대로" 'cmp -s "$RC" "$LX/out.yaml"'
 bge_in() { # litellm.env 내용 → 들어간 배포의 주소 이름과 전체 항목 수
     printf '%s\n' "$@" > "$LX/l.env"; litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" >/dev/null
     printf '%s|%s' "$(grep -A3 'model_name: bge-m3' "$LX/out.yaml" | sed -nE 's|.*api_base: os.environ/([A-Z_]+).*|\1|p' | paste -sd, -)" "$(grep -c 'model_name:' "$LX/out.yaml")"
@@ -309,6 +311,14 @@ eq "litellm config: 임베딩 주소가 없으면 항목도 없다" "$(bge_in ''
 # 값이 있는지는 시작 스크립트(셸)와 같게 본다 — 빈 값을 있다고 보면 죽은 주소의 항목이 목록에 오른다.
 eq "litellm config: 빈칸·메모뿐인 값은 없는 값" "$(bge_in 'BGE_VLLM_API_BASE=   ' 'BGE_STANDBY_API_BASE= # 나중에')" "|$RN"
 eq "litellm config: export 로 적은 값도 있는 값" "$(bge_in "export $BG1" "$BG2   # 다른 기기")" "BGE_VLLM_API_BASE,BGE_STANDBY_API_BASE|$((RN + 2))"
+speech_in() { # litellm.env 내용 → 들어간 음성 항목의 주소 이름과 전체 항목 수
+    printf '%s\n' "$@" > "$LX/l.env"; litellm_render_config "$RC" "$LX/l.env" "$LX/out.yaml" >/dev/null
+    printf '%s|%s' "$(sed -nE 's|.*api_base: os.environ/([ST]T[ST]_API_BASE).*|\1|p' "$LX/out.yaml" | paste -sd, -)" "$(grep -c 'model_name:' "$LX/out.yaml")"
+}
+eq "litellm config: 음성 인식·합성"      "$(speech_in "$SP1" "export $SP2 # 다른 기기")" "STT_API_BASE,TTS_API_BASE|$((RN + 2))"
+eq "litellm config: 음성 인식만"         "$(speech_in "$SP1" 'TTS_API_BASE=')" "STT_API_BASE|$((RN + 1))"
+eq "litellm config: 음성 합성만"         "$(speech_in "$SP2" 'STT_API_BASE= # 나중에')" "TTS_API_BASE|$((RN + 1))"
+eq "litellm config: 음성 주소가 없으면 항목도 없다(키만 있어도)" "$(speech_in 'TTS_API_KEY=k')|$(grep -cE 'STT_API|TTS_API' "$LX/out.yaml")" "|$RN|0"
 # 주·예비가 둘 다 있으면 같은 글의 벡터를 견준다 — 가짜 서버 둘. 주소의 첫 칸이 답을 정한다(same·far·wide·down).
 cat > "$LX/pair.mjs" <<'PAIR'
 import { createServer } from 'node:http';
@@ -434,6 +444,37 @@ S1="$(cat "$RL/litellm.config.yaml")"; eq "litellm start: 다시 만들지 못�
    "$( ( dgx_lib_require() { die "라이브러리 없음"; }; litellm_rerender rt "$RT" >/dev/null 2>"$TMP/rr.err"; echo "계속" ) )|$([[ "$(cat "$RL/litellm.config.yaml")" == "$S1" ]] && echo same)" "계속|same"
 ( litellm_pm2_start() { return 0; }; curl() { printf 200; }; litellm_ensure "$RT" rt >/dev/null 2>&1 ); rc=$?
 eq "litellm start: 손으로 적은 임베딩 주소는 update 뒤에도 그대로 쓴다" "$rc|$(rt_missing)|$(sed -n 's/^BGE_VLLM_API_BASE=//p' "$RL/seen")" "0||http://127.0.0.1:18791/v1"
+# 음성 모델 — 주소가 비면 LiteLLM 은 api.openai.com 으로, 키가 비면 부모 환경의 OPENAI_API_KEY 를 보낸다(1.113.4·1.115.1 로 확인).
+# 'env start' 도 시작 스크립트를 다시 만든다 — 빈 값을 막지 않는 옛 스크립트에 새 항목만 들어가지 않게.
+speech_seen() { # 부모 환경에 옛 값이 남아 있을 때 게이트웨이가 받는 음성 값
+    env -i PATH="$PATH" HOME="$HOME" STT_API_BASE=http://old/v1 STT_API_KEY=old TTS_API_BASE=http://old/v1 TTS_API_KEY=old bash "$RL/start_litellm.sh"
+    local n; for n in STT_API_BASE STT_API_KEY TTS_API_BASE TTS_API_KEY; do sed -n "s/^$n=//p" "$RL/seen"; done | paste -sd, -
+}
+old_start() { # $1=끝에 붙일 인자 — 음성 모델을 모르던 때의 시작 스크립트
+    printf '#!/usr/bin/env bash\nset -a; . "%s"; set +a\nexec "%s/venv/bin/litellm" --config "%s/litellm.config.yaml" --host 127.0.0.1%s\n' "$RL/litellm.env" "$RL" "$RL" "$1" > "$RL/start_litellm.sh"
+}
+start_port() { sed -nE 's/.*--port ([0-9]+)$/\1/p' "$RL/start_litellm.sh"; }
+SPOFF='http://127.0.0.1:9/v1,unset,http://127.0.0.1:9/v1,unset'
+eq "음성: 값이 없으면 부모 환경의 옛 값도 쓰지 않는다" "$(speech_seen)" "$SPOFF"
+printf '%s\n%s\nTTS_API_KEY=tts-key\n' "$SP1" "$SP2" | cat "$TMP/rl.env" - > "$RL/litellm.env"; old_start ' --port 18888'; litellm_rerender rt "$RT" >/dev/null 2>&1
+eq "음성: 옛 시작 스크립트도 'env start' 가 새로 쓴다(포트는 그대로)" \
+   "$(speech_seen)|$(start_port)|$(grep -cE 'model_name: qwen3-(asr|tts)-0\.6b' "$RL/litellm.config.yaml")|$([[ -x "$RL/start_litellm.sh" ]] && echo 실행)|$(ls "$RL"/start_litellm.sh* | wc -l | tr -d ' ')" \
+   "http://127.0.0.1:18792/v1,unset,http://127.0.0.1:18793/v1,tts-key|18888|2|실행|1"
+cp "$TMP/rl.env" "$RL/litellm.env"; old_start ' --port 18888'; ( dgx_lib_require() { die "라이브러리 없음"; }; litellm_rerender rt "$RT" ) >/dev/null 2>&1
+eq "음성: 주소를 지웠는데 config 를 다시 만들지 못하면 닫힌 주소로 간다" "$(grep -cE 'model_name: qwen3-(asr|tts)-0\.6b' "$RL/litellm.config.yaml")|$(speech_seen)" "2|$SPOFF"
+old_start ''; litellm_rerender rt "$RT" >/dev/null 2>&1; eq "음성: 옛 스크립트에 포트가 없으면 앱 .env 의 것을 쓴다" "$(start_port)" "19999"
+# 시작 스크립트를 다시 쓰지 못하면 config 도 바꾸지 않는다 — 새 항목이 옛 스크립트로 뜨지 않게
+printf '%s\n' "$SP1" >> "$RL/litellm.env"; old_start ''; S1="$(cat "$RL/start_litellm.sh" "$RL/litellm.config.yaml" | cksum)"; mkdir -p "$TMP/noport/scripts/vllm"; cp "$RC" "$TMP/noport/scripts/vllm/"
+eq "음성: 포트를 모르면 경고하고 스크립트와 config 를 그대로 둔다" "$(litellm_rerender rt "$TMP/noport" 2>&1 | grep -c '시작 스크립트를 다시 만들지 못했습니다')|$(cat "$RL/start_litellm.sh" "$RL/litellm.config.yaml" | cksum)" "1|$S1"
+# 설치·update 도 시작 스크립트가 먼저다 — 디스크가 차는 등으로 쓰지 못하면 멈추고 config 를 바꾸지 않는다
+mkdir "$RL/start_litellm.sh.new"
+for how in 'litellm_rerender rt "$RT"' 'litellm_ensure "$RT" rt'; do
+    ( litellm_pm2_start() { return 0; }; curl() { printf 200; }; eval "$how" ) >/dev/null 2>&1; rc=$?
+    eq "음성: 시작 스크립트를 쓰지 못하면 config 도 그대로 (${how%% *})" "$rc|$(cat "$RL/start_litellm.sh" "$RL/litellm.config.yaml" | cksum)" "$([[ "$how" == litellm_ensure* ]] && echo 2 || echo 0)|$S1"
+done
+rmdir "$RL/start_litellm.sh.new"; ( litellm_pm2_start() { return 0; }; curl() { printf 200; }; litellm_ensure "$RT" rt ) >/dev/null 2>&1
+eq "음성: update 가 옛 시작 스크립트와 config 를 함께 바꾼다" "$(speech_seen)|$(grep -c 'model_name: qwen3-asr-0\.6b' "$RL/litellm.config.yaml")" "http://127.0.0.1:18792/v1,unset,http://127.0.0.1:9/v1,unset|1"
+cp "$TMP/rl.env" "$RL/litellm.env"; litellm_rerender rt "$RT" >/dev/null 2>&1
 # 앱 .env 의 LLM_GATEWAY_PROVIDERS — 키가 없으면 config wildcard 로 채우고, 적힌 값(빈값 포함)은 그대로.
 eq "litellm gateway providers: config wildcard 목록" "$(litellm_gateway_providers "$RC")" "openrouter,ollama-cloud,nvidia,hasa,bai,orcarouter,gemini"
 # 원샷 설치 질문(setup/common/questions.sh)이 고르게 하는 외부 provider 는 게이트웨이 wildcard 와 업스트림 주소가 있어야 한다
