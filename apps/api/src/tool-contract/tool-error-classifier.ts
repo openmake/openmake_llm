@@ -233,6 +233,12 @@ const CIRCUIT_OPEN = containsAny([TOOL_CIRCUIT_OPEN_MARK]);
 /** 규칙 표 — 시험이 규칙마다 긴 글(20만 자) 처리 시간을 잰다(되추적 정규식이 섞이지 않게) */
 export const CATEGORY_RULES: readonly CategoryRule[] = [
     {
+        category: 'execution',
+        pattern: /실행 결과를 확인하지 못했습니다/,
+        retryable: false,
+        hint: '이미 실행됐을 수 있습니다. 같은 호출을 바로 반복하지 말고 대상의 현재 상태부터 확인하세요.',
+    },
+    {
         category: 'invalid_args',
         pattern: ARG_VALIDATION_FAILURE,
         retryable: false,

@@ -138,7 +138,7 @@ describe('dispatchTool — 외부 위임자의 이름 별칭 해석 (2026-11-25)
         expect(r.isError).toBeFalsy();
         expect(external.execute).toHaveBeenCalledWith('myext-apollo::search', { q: 1 }, expect.anything(), undefined);
         expect(seen).toEqual(['myext-apollo::search']);
-        expect(external.resolveToolName).toHaveBeenCalledWith('mcp__apollo__search', 'u1');
+        expect(external.resolveToolName).toHaveBeenCalledWith('mcp__apollo__search', 'u1', { signal: undefined });
     });
 
     it('내장 도구 이름은 해석기를 부르지 않는다', async () => {
