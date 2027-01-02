@@ -36,7 +36,11 @@ export function cursorAfterResume(cursor: StreamCursor, ev: Envelope): StreamCur
   return ev.streamId === cursor.streamId ? cursor : { streamId: ev.streamId, lastSeq: 0 };
 }
 
-/** resume 요청에 실을 커서 필드 — 아직 받은 스트림이 없으면 빈 객체(서버 종전 동작). */
-export function resumeCursorFields(cursor: StreamCursor): { streamId?: string; afterSeq?: number } {
-  return cursor.streamId ? { streamId: cursor.streamId, afterSeq: cursor.lastSeq } : {};
+/**
+ * resume 요청에 실을 커서 필드 — 아직 받은 스트림이 없으면 빈 객체(서버 종전 동작).
+ * 커서가 지금 답(activeStreamId)의 것이면 그 답만 이어받는다(exact). 새 질문의 첫 이벤트를 받기 전이면 커서는 앞 답의 것이라 정확히 짚지 않는다.
+ */
+export function resumeCursorFields(cursor: StreamCursor, activeStreamId?: string | null): { streamId?: string; afterSeq?: number; exact?: true } {
+  if (!cursor.streamId) return {};
+  return { streamId: cursor.streamId, afterSeq: cursor.lastSeq, ...(cursor.streamId === activeStreamId && { exact: true as const }) };
 }
