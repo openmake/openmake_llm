@@ -304,7 +304,9 @@ export class DiscussionStrategy implements ChatStrategy<DiscussionStrategyContex
                                 images: [imageBase64],
                             },
                         ],
-                        { temperature: DISCUSSION_TEMPERATURES.IMAGE_ANALYSIS }
+                        { temperature: DISCUSSION_TEMPERATURES.IMAGE_ANALYSIS },
+                        undefined,
+                        { ...(context.abortSignal && { signal: context.abortSignal }) },
                     );
 
                     if (analysisResponse.content) {
@@ -326,7 +328,8 @@ export class DiscussionStrategy implements ChatStrategy<DiscussionStrategyContex
         /** DiscussionEngine에 주입할 LLM 응답 생성 함수
          *  - 호출 직전 abort 체크: 다음 라운드/전문가로 진입 전 중단
          *  - 스트리밍 토큰 콜백 내부 abort 체크: 진행 중인 LLM 호출의 다음 토큰을 throw로 차단
-         *    (LLMClient.chat이 abortSignal 인자를 받지 않으므로 콜백 throw가 가장 적은 침습)
+         *  - 중지 신호는 모델 요청까지 넘긴다: 토큰이 오지 않는 동안에도 바로 끊긴다
+         *  - 모델이 조용하면 시한에 끊는다(llm/stream-stall) — 그 발언만 실패로 친다
          */
         const generateResponse = async (systemPrompt: string, userMessage: string): Promise<string> => {
             checkAborted();
@@ -344,7 +347,9 @@ export class DiscussionStrategy implements ChatStrategy<DiscussionStrategyContex
                 // 토큰 콜백마다 abort 체크 → 클라이언트 단절 시 다음 토큰 직전에 stream 중단
                 checkAborted();
             // 참가자 발언은 thinking 을 쓰지 않는다(위에서 thinking 토큰을 버리고 있었음) — env 기본값에 기대지 않고 명시
-            }, { think: false });
+            }, { think: false, stall: {}, ...(context.abortSignal && { signal: context.abortSignal }) });
+            // 중지로 끊긴 호출은 오류 없이 끝날 수 있다 — 쓰다 만 발언을 의견으로 쓰지 않는다
+            checkAborted();
 
             return response;
         };
@@ -397,6 +402,7 @@ export class DiscussionStrategy implements ChatStrategy<DiscussionStrategyContex
         try {
             result = await discussionEngine.startDiscussion(message, webSearchFn);
         } catch (discussionError) {
+            checkAborted(); // 중지로 끊긴 모델 호출의 오류는 토론 실패가 아니다
             const errMsg = discussionError instanceof Error ? discussionError.message : String(discussionError);
             // ABORTED는 정상적인 클라이언트 단절 → 폴백 메시지 없이 그대로 전파
             // 이미 클라이언트는 끊겼으므로 폴백 응답을 보낼 필요가 없음

@@ -64,7 +64,9 @@ async function runStartDiscussion(params: {
         await client.chat(chatMessages, { num_predict: MODEL_CONTEXT_DEFAULTS.DEFAULT_NUM_PREDICT }, (token, thinking) => {
             if (!thinking) response += token;
             if (params.signal?.aborted) throw new Error('aborted');
-        });
+        }, { stall: {}, ...(params.signal && { signal: params.signal }) });
+        // 중지로 끊긴 호출은 오류 없이 끝날 수 있다 — 쓰다 만 발언을 의견으로 쓰지 않는다
+        if (params.signal?.aborted) throw new Error('aborted');
         return response;
     };
 
