@@ -11,9 +11,7 @@
  *
  */
 import type { ExternalMCPClient } from './external-client';
-import { createLogger } from '../../utils/logger';
-
-const logger = createLogger('UserMCPPool');
+import { closeShared } from './user-spawn';
 
 export class UserMCPPool {
     private pools = new Map<string, Map<string, ExternalMCPClient>>();
@@ -52,33 +50,23 @@ export class UserMCPPool {
         return this.pools.keys();
     }
 
-    async remove(userId: string, serverId: string): Promise<void> {
+    /**
+     * `client` 를 풀에서 빼고 닫는다. 그 자리에 다른 연결이 있으면 아무것도 하지 않는다 —
+     * 닫기로 정한 뒤 기다리는 사이에 새로 붙은 연결을 닫지 않게. 빼는 것은 기다리지 않고 바로 한다.
+     */
+    async remove(userId: string, serverId: string, client: ExternalMCPClient): Promise<void> {
         const userPool = this.pools.get(userId);
-        const client = userPool?.get(serverId);
-        userPool?.delete(serverId);
-        if (userPool && userPool.size === 0) this.pools.delete(userId);
-
-        if (client) {
-            try {
-                await client.disconnect();
-            } catch (e) {
-                logger.warn(`disconnect 실패 (무시): user=${userId} server=${serverId}`, e);
-            }
-        }
+        if (!userPool || userPool.get(serverId) !== client) return;
+        userPool.delete(serverId);
+        if (userPool.size === 0) this.pools.delete(userId);
+        await closeShared(client);
     }
 
     async closeUser(userId: string): Promise<void> {
         const userPool = this.pools.get(userId);
         if (!userPool) return;
-        const entries = [...userPool.entries()];
         this.pools.delete(userId);
-        await Promise.all(entries.map(async ([serverId, client]) => {
-            try {
-                await client.disconnect();
-            } catch (e) {
-                logger.warn(`closeUser disconnect 실패: user=${userId} server=${serverId}`, e);
-            }
-        }));
+        await Promise.all([...userPool.values()].map(closeShared));
     }
 
     async closeAll(): Promise<void> {

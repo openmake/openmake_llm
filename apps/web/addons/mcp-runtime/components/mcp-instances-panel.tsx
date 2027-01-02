@@ -15,7 +15,7 @@ import type { ApiSuccess as ApiEnvelope } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { useErrorText } from "@/lib/error-text";
 import { confirmDialog } from "@/lib/confirm-dialog";
-import { instanceNoteView, type InstanceNoteView } from "../instance-note";
+import { failureCodeOf, instanceNoteView, type InstanceNoteView } from "../instance-note";
 
 /**
  * MCP 인스턴스 상태 패널 — 프로세스 lifecycle(시작·중지·pid 헬스체크) 관리.
@@ -67,15 +67,26 @@ const STATUS_TONE: Record<McpInstanceRow["status"], "success" | "danger" | "warn
  * 이력의 사유 글 — crashed 행만 오류 색, 그 밖(starting·running·stopped)은 읽을 수 있는 보조 글씨(text-muted — faint 는 글자 대비가
  * 모자라 쓰지 않는다). 알려진 사유(실행 캐시 정리)는 번역 문구로 보이고, 원문은 title 에 남긴다(해시 등 진단용).
  */
+/** 원인 코드만 온 실패는 화면 언어의 글로, 그 밖에는 온 글 그대로 */
+function useFailureText(): (note: string) => string {
+  const reasons = useTranslations("install.connection.reason");
+  return (note) => {
+    const code = failureCodeOf(note);
+    return code === null ? note : reasons(reasons.has(code) ? code : "unknown");
+  };
+}
+
 function InstanceNote({ status, note, label }: {
   status: McpInstanceRow["status"];
   note: string;
   label: (key: NonNullable<InstanceNoteView["messageKey"]>) => string;
 }) {
   const view = instanceNoteView(status, note);
+  const failureText = useFailureText();
+  const text = failureText(note);
   return (
-    <span className={`block truncate ${view.error ? "text-danger" : "text-muted"}`} title={note}>
-      {view.messageKey ? label(view.messageKey) : note}
+    <span className={`block truncate ${view.error ? "text-danger" : "text-muted"}`} title={text}>
+      {view.messageKey ? label(view.messageKey) : text}
     </span>
   );
 }
@@ -89,6 +100,7 @@ function fmtDateTime(s?: string | null) {
 
 export function McpInstancesPanel({ servers }: { servers: Array<{ id: string; name: string }> }) {
   const t = useTranslations("mcpInstances");
+  const failureText = useFailureText();
   const errorText = useErrorText();
   const [selected, setSelected] = useState<string>("");
   const [instances, setInstances] = useState<McpInstanceRow[]>([]);
@@ -257,7 +269,7 @@ export function McpInstancesPanel({ servers }: { servers: Array<{ id: string; na
         <p className="text-xs text-muted">
           {t("lastError", {
             at: fmtDateTime(metrics.lastErrorAt),
-            message: metrics.lastErrorMessage,
+            message: failureText(metrics.lastErrorMessage),
           })}
         </p>
       )}

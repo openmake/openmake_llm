@@ -6,6 +6,7 @@
  * (사용자 풀 client.callTool | server-registry 가 등록한 전역 실행기 → ExternalMCPClient.callTool) 까지
  * 같은 signal 이 닿는지 단계별로 고정한다.
  */
+import { releaseClock } from '../release-clock';
 import { UserMCPPool } from '../user-pool';
 import type { ExternalMCPClient } from '../external-client';
 import type { MCPServerConfig } from '../../../tool-contract/types';
@@ -67,7 +68,7 @@ describe('ToolRouter — 중단 신호 전달', () => {
     it('전역 경로: server-registry 가 등록한 실행기가 opts 를 ExternalMCPClient.callTool 까지 넘긴다', async () => {
         const router = new ToolRouter();
         const registry = new MCPServerRegistry(router);
-        await registry.connectServer('srv1', { id: 'srv1', name: 'g', transport_type: 'stdio', command: 'node', args: [] } as unknown as MCPServerConfig);
+        await registry.connectServer('srv1', { id: 'srv1', name: 'g', transport_type: 'stdio', command: 'node', args: [] } as unknown as MCPServerConfig, releaseClock.now());
         expect(globalClients).toHaveLength(1);
         const ac = new AbortController();
 
@@ -83,7 +84,7 @@ describe('ToolRouter — 중단 신호 전달', () => {
     it('전역 경로: opts 가 없어도 마감 신호를 넘긴다(타임아웃이 하위 호출을 끊는다) — 중단되지 않은 상태로', async () => {
         const router = new ToolRouter();
         const registry = new MCPServerRegistry(router);
-        await registry.connectServer('srv1', { id: 'srv1', name: 'g', transport_type: 'stdio', command: 'node', args: [] } as unknown as MCPServerConfig);
+        await registry.connectServer('srv1', { id: 'srv1', name: 'g', transport_type: 'stdio', command: 'node', args: [] } as unknown as MCPServerConfig, releaseClock.now());
 
         const r = await router.executeTool('g::echo', {}, undefined);
 

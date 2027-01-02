@@ -2,6 +2,7 @@
  * W3 S2 — 운영(NODE_ENV=production)에서 MCP 샌드박스 기본 ON.
  * E1 — 사용자 MCP 서버는 환경과 무관하게 비격리 spawn 거부. E9 — 사용자 서버엔 host-gateway 미부여.
  */
+import { releaseClock } from '../release-clock';
 import { buildSandboxedCommand, defaultSandboxConfig, MCP_SANDBOX_EGRESS_REQUIRED_MESSAGE, MCP_SANDBOX_REQUIRED_MESSAGE, type SandboxConfig } from '../sandbox-docker';
 import { MCPLifecycleSupervisor } from '../lifecycle-supervisor';
 import { UserMCPPool } from '../user-pool';
@@ -143,7 +144,7 @@ describe('MCP 샌드박스 운영 기본값·사용자 서버 격리 (S2)', () =
         const refused = Object.assign(new Error(MCP_SANDBOX_REQUIRED_MESSAGE), { code: 'MCP_SANDBOX_REQUIRED' });
         const factory = jest.fn().mockReturnValue({ connect: jest.fn().mockRejectedValue(refused), on: jest.fn() });
         const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo: repo as never, clientFactory: factory as never });
-        await expect(sv.spawnUserServer('u-1', 's-9')).rejects.toMatchObject({ code: 'MCP_CONNECT_FAILED', cause: refused });
+        await expect(sv.spawnUserServer('u-1', 's-9', releaseClock.now())).rejects.toMatchObject({ code: 'MCP_CONNECT_FAILED', cause: refused });
         expect(recordSecurityAudit).toHaveBeenCalledTimes(1);
         expect(recordSecurityAudit).toHaveBeenCalledWith({
             action: 'mcp_server.spawn_refused', userId: 'u-1', resourceType: 'mcp_server', resourceId: 's-9',
@@ -163,7 +164,7 @@ describe('MCP 샌드박스 운영 기본값·사용자 서버 격리 (S2)', () =
         const refused = Object.assign(new Error(MCP_SANDBOX_EGRESS_REQUIRED_MESSAGE), { code: 'MCP_SANDBOX_EGRESS_REQUIRED' });
         const factory = jest.fn().mockReturnValue({ connect: jest.fn().mockRejectedValue(refused), on: jest.fn() });
         const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo: repo as never, clientFactory: factory as never });
-        await expect(sv.spawnUserServer('u-1', 's-9')).rejects.toMatchObject({ code: 'MCP_CONNECT_FAILED', cause: refused });
+        await expect(sv.spawnUserServer('u-1', 's-9', releaseClock.now())).rejects.toMatchObject({ code: 'MCP_CONNECT_FAILED', cause: refused });
         expect(recordSecurityAudit).toHaveBeenCalledTimes(1);
         expect(recordSecurityAudit).toHaveBeenCalledWith({
             action: 'mcp_server.spawn_refused', userId: 'u-1', resourceType: 'mcp_server', resourceId: 's-9',

@@ -6,6 +6,7 @@
  * 종료 신호 직후 Base 종료 절차가 포트 훅(beginShutdown)으로 표식을 켜면, 그 뒤의 끊김은 stopped 이고 다시 띄우지 않는다.
  * 표식 전의 끊김(재시작 78초 전의 진짜 크래시 같은)은 종전대로 crashed 다.
  */
+import { releaseClock } from '../release-clock';
 import { EventEmitter } from 'events';
 
 /** 남긴 로그(수준·문구) — "crash 감지" warn 이 찍히는지 본다 */
@@ -98,7 +99,7 @@ describe('MCPLifecycleSupervisor — 종료 중 끊김', () => {
         const repo = mkRepo();
         const { factory, handlers } = mkFactory();
         const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory as never });
-        await sv.spawnUserServer('u-3', 's-ctx');
+        await sv.spawnUserServer('u-3', 's-ctx', releaseClock.now());
 
         beginMcpShutdown();
         handlers[0].exit?.(undefined, null, 'transport closed');
@@ -116,14 +117,14 @@ describe('MCPLifecycleSupervisor — 종료 중 끊김', () => {
         const repo = mkRepo();
         const { factory, handlers } = mkFactory();
         const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory as never });
-        await sv.spawnUserServer('u-3', 's-ctx');
+        await sv.spawnUserServer('u-3', 's-ctx', releaseClock.now());
 
         beginMcpShutdown();
         handlers[0].exit?.(undefined, null, 'transport closed');
         await settle();
         await sv.ensureUserServers('u-3', 'tool-retry');
         await sv.onChatStart('u-3', 'chat-1');
-        await expect(sv.spawnUserServer('u-3', 's-ctx')).rejects.toThrow(/서버 시작을 멈췄습니다/);
+        await expect(sv.spawnUserServer('u-3', 's-ctx', releaseClock.now())).rejects.toThrow(/서버 시작을 멈췄습니다/);
 
         expect(factory).toHaveBeenCalledTimes(1);
         expect(states(repo)).toEqual(['starting', 'running', 'stopped']);
@@ -135,7 +136,7 @@ describe('MCPLifecycleSupervisor — 종료 중 끊김', () => {
         let fail!: (e: Error) => void;
         const { factory } = mkFactory(() => new Promise<void>((_r, reject) => { fail = reject; }));
         const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory as never });
-        const pending = sv.spawnUserServer('u-3', 's-ctx');
+        const pending = sv.spawnUserServer('u-3', 's-ctx', releaseClock.now());
         await settle();
 
         beginMcpShutdown();
@@ -150,7 +151,7 @@ describe('MCPLifecycleSupervisor — 종료 중 끊김', () => {
         const repo = mkRepo();
         const { factory, handlers } = mkFactory();
         const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory as never });
-        await sv.spawnUserServer('u-3', 's-ctx');
+        await sv.spawnUserServer('u-3', 's-ctx', releaseClock.now());
 
         handlers[0].exit?.(undefined, null, 'transport closed');
         await settle();
@@ -181,7 +182,7 @@ describe('MCPServerRegistry — 종료 중 끊긴 전역 서버', () => {
     it('종료 표식 뒤 끊기면 도구만 내리고 재연결을 예약하지 않는다', async () => {
         const router = { registerExternalTools: jest.fn(), unregisterExternalTools: jest.fn() };
         const registry = new MCPServerRegistry(router as never);
-        await registry.connectServer('g1', config);
+        await registry.connectServer('g1', config, releaseClock.now());
 
         beginMcpShutdown();
         globalClients[0].emit('exit');
@@ -194,7 +195,7 @@ describe('MCPServerRegistry — 종료 중 끊긴 전역 서버', () => {
     it('끊긴 뒤 예약된 재연결도 그 사이 종료가 시작되면 띄우지 않는다', async () => {
         const router = { registerExternalTools: jest.fn(), unregisterExternalTools: jest.fn() };
         const registry = new MCPServerRegistry(router as never);
-        await registry.connectServer('g1', config);
+        await registry.connectServer('g1', config, releaseClock.now());
 
         globalClients[0].emit('exit');   // 표식 전 — 재연결 예약
         beginMcpShutdown();
