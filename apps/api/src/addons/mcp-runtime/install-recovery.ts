@@ -10,6 +10,7 @@
  *
  * @module mcp/install-recovery
  */
+import { randomUUID } from 'crypto';
 import { MCP_RUNNER_CACHE_REPAIR } from '../../config/mcp-runner-cache';
 import { MCP_INSTALL_RECOVERY } from '../../config/mcp-install-recovery';
 import { createLogger } from '../../utils/logger';
@@ -17,7 +18,7 @@ import { defaultDockerExec, runnerCacheContainerArgs, SANDBOX_NPM_CACHE_DIR } fr
 import { classifyConnectError } from './connect-error';
 import type { ExternalMCPClient } from './external-client';
 import type { ServerSpawnConfig } from './lifecycle-supervisor';
-import { defaultSandboxConfig, MCP_SANDBOX_INSTALLING_LABEL, MCP_SANDBOX_PID_LABEL_KEY, sandboxServerLabel, type SandboxConfig } from './sandbox-docker';
+import { defaultSandboxConfig, MCP_SANDBOX_INSTALLING_LABEL, MCP_SANDBOX_PID_LABEL_KEY, sandboxStartLabel, type SandboxConfig } from './sandbox-docker';
 
 const logger = createLogger('McpInstallRecovery');
 
@@ -46,8 +47,8 @@ function showsOutOfMemory(events: string): boolean {
     return rows.some(([id, action, exitCode]) => action === 'oom' || (action === 'die' && exitCode === '137' && !killed.has(id)));
 }
 
-/** `since` 뒤에 띄운 이 서버의 컨테이너가 메모리 상한에 걸렸는가. throw 하지 않는다 — 알 수 없으면 아니라고 본다. */
-export async function ranOutOfMemory(serverId: string, since: number, deps: InstallRecoveryDeps = {}): Promise<boolean> {
+/** `since` 에 띄운 이 시작의 컨테이너가 메모리 상한에 걸렸는가 — 같은 서버를 쓰는 다른 사용자의 것은 보지 않는다. throw 하지 않는다 — 알 수 없으면 아니라고 본다. */
+export async function ranOutOfMemory(startId: string, since: number, deps: InstallRecoveryDeps = {}): Promise<boolean> {
     const cfg = (deps.config ?? defaultSandboxConfig)();
     if (!cfg.enabled || !cfg.dockerPath) return false;
     const margin = MCP_INSTALL_RECOVERY.CLOCK_MARGIN_MS;
@@ -55,18 +56,21 @@ export async function ranOutOfMemory(serverId: string, since: number, deps: Inst
         const events = await (deps.dockerExec ?? defaultDockerExec)(cfg.dockerPath, [
             'events', '--since', seconds(since - margin), '--until', seconds(Date.now() + margin),
             '--filter', 'event=oom', '--filter', 'event=die', '--filter', 'event=kill',
-            '--filter', `label=${sandboxServerLabel(serverId)}`, '--filter', `label=${MCP_SANDBOX_PID_LABEL_KEY}=${cfg.ownerPid}`,
+            '--filter', `label=${sandboxStartLabel(startId)}`,
             '--format', '{{.Actor.ID}} {{.Action}} {{.Actor.Attributes.exitCode}}',
         ], MCP_INSTALL_RECOVERY.DOCKER_TIMEOUT_MS);
         return showsOutOfMemory(events);
     } catch (e) {
-        logger.warn(`메모리 부족 기록을 읽지 못했다 s=${serverId}: ${text(e)}`);
+        logger.warn(`메모리 부족 기록을 읽지 못했다 start=${startId}: ${text(e)}`);
         return false;
     }
 }
 
-/** `$1`(npm 캐시의 `_npx`) 바로 아래에서 package.json 이 없는 폴더를 지운다 — npx 는 설치를 마칠 때 그 파일을 쓴다 */
-export const UNFINISHED_NPX_CLEANUP_SCRIPT = 'for d in "$1"/*; do [ -f "$d/package.json" ] || rm -rf -- "$d"; done';
+/**
+ * `$1`(npm 캐시의 `_npx`) 바로 아래에서 package.json 이 없는 폴더를 지운다 — npx 는 설치를 마칠 때 그 파일을 쓴다.
+ * 그 폴더나 위의 폴더가 링크면(들어가 보니 다른 곳이면) 아무것도 지우지 않는다.
+ */
+export const UNFINISHED_NPX_CLEANUP_SCRIPT = 'cd -P -- "$1" 2>/dev/null && [ "$(pwd -P)" = "$1" ] || exit 0; for d in ./*; do [ -f "$d/package.json" ] || rm -rf -- "$d"; done';
 
 /** 죽은 설치가 남긴 npx 폴더를 그 서버의 캐시 볼륨에서 치운다 — 남아 있으면 다음 설치가 깨진 캐시로 실패할 수 있다. */
 export async function clearUnfinishedInstalls(serverId: string, deps: InstallRecoveryDeps = {}): Promise<void> {
@@ -77,29 +81,31 @@ export async function clearUnfinishedInstalls(serverId: string, deps: InstallRec
 }
 
 /**
- * 이 프로세스가 설치하려고 띄운 컨테이너를 없애고, 없어진 것을 확인한다. 남아 있거나 확인하지 못하면 throw.
+ * 이 프로세스가 띄운 것 가운데 `label` 이 붙은 컨테이너를 없애고, 없어진 것을 확인한다. 남아 있거나 확인하지 못하면 throw.
  * 연결을 닫는 것으로는 모자라다 — 입력이 닫혀도 끝나지 않는 서버는 docker 명령만 죽고 컨테이너가 남는다(sandbox-bootstrap 실사례).
  */
-export async function removeInstallContainers(deps: InstallRecoveryDeps = {}): Promise<void> {
+export async function removeContainers(label: string, deps: InstallRecoveryDeps = {}): Promise<void> {
     const cfg = (deps.config ?? defaultSandboxConfig)();
     const { dockerPath } = cfg;
     if (!cfg.enabled || !dockerPath) return;
     const docker = (args: string[]): Promise<string> => (deps.dockerExec ?? defaultDockerExec)(dockerPath, args, MCP_INSTALL_RECOVERY.DOCKER_TIMEOUT_MS);
     for (let attempt = 0; ; attempt++) {
         const left = (await docker([
-            'ps', '-aq', '--filter', `label=${MCP_SANDBOX_INSTALLING_LABEL}`, '--filter', `label=${MCP_SANDBOX_PID_LABEL_KEY}=${cfg.ownerPid}`,
+            'ps', '-aq', '--filter', `label=${label}`, '--filter', `label=${MCP_SANDBOX_PID_LABEL_KEY}=${cfg.ownerPid}`,
         ])).split(/\s+/).filter(Boolean);
         if (left.length === 0) return;
-        if (attempt >= MCP_INSTALL_RECOVERY.REMOVE_ATTEMPTS) throw new Error(`설치 컨테이너가 사라지지 않는다: ${left.join(' ')}`);
+        if (attempt >= MCP_INSTALL_RECOVERY.REMOVE_ATTEMPTS) throw new Error(`컨테이너가 사라지지 않는다: ${left.join(' ')}`);
         if (attempt > 0) await (deps.sleep ?? sleep)(MCP_INSTALL_RECOVERY.REMOVE_RETRY_MS);
         // `--rm` 이라 스스로 사라지는 중이면 실패한다 — 없어졌는지는 다음 바퀴가 본다
         await docker(['rm', '-f', ...left]).catch(() => undefined);
     }
 }
 
-const defaultSteps = { ranOutOfMemory, clearUnfinishedInstalls, removeInstallContainers };
+const defaultSteps = { ranOutOfMemory, clearUnfinishedInstalls, removeContainers };
 /** 테스트 주입용 */
 export type InstallSteps = { [K in keyof typeof defaultSteps]: (...args: Parameters<(typeof defaultSteps)[K]>) => ReturnType<(typeof defaultSteps)[K]> };
+
+type FailedStart = ServerSpawnConfig & { startId: string };
 
 /** 시작 한 건의 진행 상태(lifecycle-supervisor) */
 interface StartRun {
@@ -118,15 +124,15 @@ export class InstallFinisher {
         this.steps = { ...defaultSteps, ...steps };
     }
 
-    ranOutOfMemory(serverId: string, since: number): Promise<boolean> {
-        return this.steps.ranOutOfMemory(serverId, since);
+    ranOutOfMemory(startId: string, since: number): Promise<boolean> {
+        return this.steps.ranOutOfMemory(startId, since);
     }
 
     /**
-     * 원래 상한으로 다시 띄워 볼 만하면 기록할 사유, 아니면 null. 설치하려고 띄운 것은 이미 없앴다.
+     * `config` 는 실패한 시작의 것. 원래 상한으로 다시 띄워 볼 만하면 기록할 사유, 아니면 null. 설치하려고 띄운 것은 이미 없앴다.
      * 차례를 기다리는 동안 멈추면 앞 설치가 끝나기를 기다리지 않고 바로 null 을 준다.
      */
-    finish(config: ServerSpawnConfig, run: StartRun, stopped: () => boolean): Promise<string | null> {
+    finish(config: FailedStart, run: StartRun, stopped: () => boolean): Promise<string | null> {
         const done = this.queue.then(() => {
             run.cancelWait = undefined;
             return stopped() ? null : this.install(config, run, stopped);
@@ -135,14 +141,14 @@ export class InstallFinisher {
         return Promise.race([done, new Promise<null>((resolve) => { run.cancelWait = () => resolve(null); })]);
     }
 
-    private async install(config: ServerSpawnConfig, run: StartRun, stopped: () => boolean): Promise<string | null> {
+    private async install(config: FailedStart, run: StartRun, stopped: () => boolean): Promise<string | null> {
         const server = `u=${config.user_id} s=${config.id}`;
         logger.warn(`시작하다 메모리 상한에 걸렸다 ${server} — 상한을 올려 설치를 마친다`);
-        // 앞 설치의 컨테이너가 남아 있으면 메모리를 겹쳐 쓴다 — 없애지 못하면 설치하지 않는다
-        if (!await this.removeContainers(server)) return null;
+        // 앞 설치의 컨테이너가 남아 있으면 메모리를, 실패한 시작의 것이 남아 있으면 캐시 볼륨을 함께 쓴다 — 없애지 못하면 설치하지 않는다
+        if (!await this.remove(MCP_SANDBOX_INSTALLING_LABEL, server) || !await this.remove(sandboxStartLabel(config.startId), server)) return null;
         await this.steps.clearUnfinishedInstalls(config.id).catch((e: unknown) => logger.warn(`끝나지 않은 설치를 치우지 못했다 ${server}: ${text(e)}`));
         if (stopped()) return null;
-        const client = this.start({ ...config, installing: true });
+        const client = this.start({ ...config, startId: randomUUID(), installing: true });
         run.client = client;
         let note: string | null = null;
         try {
@@ -155,15 +161,15 @@ export class InstallFinisher {
             logger.warn(`상한을 올려도 시작하지 못했다 ${server}${note ? ' — 설치는 끝났을 수 있어 원래 상한으로 다시 띄워 본다' : ''}: ${text(e)}`);
         }
         await client.disconnect().catch((e: unknown) => logger.warn(`연결 닫기 실패 ${server}: ${text(e)}`));
-        return await this.removeContainers(server) ? note : null;
+        return await this.remove(MCP_SANDBOX_INSTALLING_LABEL, server) ? note : null;
     }
 
-    private async removeContainers(server: string): Promise<boolean> {
+    private async remove(label: string, server: string): Promise<boolean> {
         try {
-            await this.steps.removeInstallContainers();
+            await this.steps.removeContainers(label);
             return true;
         } catch (e) {
-            logger.error(`설치 컨테이너를 없애지 못했다 ${server}: ${text(e)}`);
+            logger.error(`남은 컨테이너를 없애지 못했다 ${server} ${label}: ${text(e)}`);
             return false;
         }
     }

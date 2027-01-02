@@ -84,6 +84,7 @@ export function toUserPoolClientConfig(config: ServerSpawnConfig): ConstructorPa
         alias_server_key: config.alias_server_key,
         alias_extension_name: config.alias_extension_name,
         installing: config.installing,
+        startId: config.startId,
     };
 }
 

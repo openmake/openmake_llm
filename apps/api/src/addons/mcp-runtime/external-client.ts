@@ -498,6 +498,7 @@ export class ExternalMCPClient extends EventEmitter {
                     bridgeAllowed,
                     bundleDir: await (await import('./bundle-files')).bundleDirFor(this.config),
                     installing: this.config.installing,
+                    startId: this.config.startId,
                 }, sandboxCfg);
                 this.outsideHost = sb.sandboxed === true;
                 if (sb.sandboxed) {

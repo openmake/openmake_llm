@@ -56,6 +56,8 @@ interface SandboxInput {
     bundleDir?: string | null;
     /** 설치를 마치려고 한 번 띄우는 것 — 메모리 상한만 올린다(install-recovery) */
     installing?: boolean;
+    /** 이번 시작의 ID — 이 시작이 띄운 컨테이너만 찾을 때 쓴다(install-recovery) */
+    startId?: string;
 }
 
 interface SandboxResult {
@@ -262,9 +264,12 @@ export function sandboxCacheVolumeName(serverId: string, cacheVolumePrefix: stri
     return `${cacheVolumePrefix}-${sanitizeId(serverId)}`;
 }
 
-/** PURE: 어느 서버의 컨테이너인지 적는 라벨 — 붙일 때(buildDockerArgs)와 찾을 때(install-recovery)가 같은 규칙을 쓴다. */
-export function sandboxServerLabel(serverId: string): string {
-    return `openmake.serverId=${sanitizeId(serverId)}`;
+/**
+ * PURE: 어느 시작이 띄운 컨테이너인지 적는 라벨 — 붙일 때(buildDockerArgs)와 찾을 때(install-recovery)가 같은 규칙을 쓴다.
+ * 여러 사용자가 같은 서버를 쓰면 서버 ID 로는 누구의 컨테이너인지 모른다.
+ */
+export function sandboxStartLabel(startId: string): string {
+    return `openmake.startId=${sanitizeId(startId)}`;
 }
 
 /** PURE: docker run 인자 조립 (유닛테스트 대상). */
@@ -295,7 +300,8 @@ export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string
     // (실사례: SIGKILL 이 docker CLI 만 죽이고 stdin EOF 를 무시하는 서버가 컨테이너로 잔존).
     a.push('--label', MCP_SANDBOX_ROLE_LABEL);
     a.push('--label', `${MCP_SANDBOX_PID_LABEL_KEY}=${cfg.ownerPid}`);
-    a.push('--label', sandboxServerLabel(input.serverId));
+    a.push('--label', `openmake.serverId=${sanitizeId(input.serverId)}`);
+    if (input.startId) a.push('--label', sandboxStartLabel(input.startId));
     if (input.installing) a.push('--label', MCP_SANDBOX_INSTALLING_LABEL);
     if (cfg.readonly) a.push('--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw');
     a.push('-v', `${cacheVol}:/home/node/.cache`);

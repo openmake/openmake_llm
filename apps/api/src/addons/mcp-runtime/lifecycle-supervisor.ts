@@ -21,6 +21,7 @@ import { wrapEnvPlaceholdersAsShellRefs } from '../../tool-contract/env-placehol
 import type { ExternalMCPClient } from './external-client';
 import type { McpCatalogRepository, UserMcpServerRow } from './data/mcp-catalog-repository';
 import { createLogger } from '../../utils/logger';
+import { randomUUID } from 'crypto';
 import { classifyConnectError, connectFailure, serializeConnectError } from './connect-error';
 import { MCP_SANDBOX_EGRESS_REQUIRED_CODE, MCP_SANDBOX_REQUIRED_CODE } from './sandbox-docker';
 import { McpServerDisabledError } from './server-disabled.error';
@@ -58,6 +59,8 @@ export interface ServerSpawnConfig {
     alias_extension_name?: string;
     /** 설치를 마치려고 한 번 띄우는 것 — 메모리 상한만 올린다(install-recovery) */
     installing?: boolean;
+    /** 이번 시작의 ID — 띄울 때마다 새로 정한다 */
+    startId?: string;
 }
 
 type ClientFactory = (config: ServerSpawnConfig) => ExternalMCPClient;
@@ -445,7 +448,8 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         for (;;) {
             if (run.stopped || this.isClosing()) throw stopped();
             const startedAt = Date.now();
-            const client = this.clientFactory(config);
+            const started = { ...config, startId: randomUUID() };
+            const client = this.clientFactory(started);
             run.client = client;
             this.watchClient(client, userId, serverId);
             // 연결 실패를 **영속화**한 뒤 rethrow — 실패한 client 는 풀에 등록되지 않으므로
@@ -467,11 +471,12 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
                     cacheRepaired = true;
                     const entry = await this.repairRunnerCache(userId, serverId, e);
                     note = entry === null ? null : `${MCP_RUNNER_CACHE_REPAIRED_NOTE}: npx=${entry}`;
-                } else if (!installTried && config.transport_type === 'stdio' && MCP_INSTALL_RECOVERY_CODES.has(classified.code) && await this.installs.ranOutOfMemory(serverId, startedAt)) {
+                } else if (!installTried && config.transport_type === 'stdio' && MCP_INSTALL_RECOVERY_CODES.has(classified.code) && await this.installs.ranOutOfMemory(started.startId, startedAt)) {
                     installTried = true;
-                    note = await this.installs.finish(config, run, () => run.stopped || this.isClosing());
-                    if (run.stopped || this.isClosing()) throw stopped();
+                    note = await this.installs.finish(started, run, () => run.stopped || this.isClosing());
                 }
+                // 고치거나 기록을 읽는 사이에 멈췄을 수 있다 — 그것도 크래시가 아니다
+                if (run.stopped || this.isClosing()) throw stopped();
                 if (note !== null) {
                     await this.repo.recordInstanceTransition(serverId, userId, 'starting', undefined, note).catch(() => { /* noop */ });
                     continue;

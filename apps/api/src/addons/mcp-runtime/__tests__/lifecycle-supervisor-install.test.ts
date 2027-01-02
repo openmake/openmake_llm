@@ -25,8 +25,10 @@ const broken = (): unknown => withStderrCause(closed(), 'npm error path /home/no
 type Plan = Record<string, Array<(() => unknown) | 'ok' | 'hang'>>;
 
 /** 서버마다 띄운 순서대로 연결 결과를 정한다. 일어난 일을 순서대로 적는다 */
-function setup(plan: Plan, over: { oom?: boolean; row?: Record<string, unknown>; clear?: () => Promise<void>; remove?: () => Promise<void> } = {}) {
+function setup(plan: Plan, over: { oom?: boolean | (() => Promise<boolean>); row?: Record<string, unknown>; clear?: () => Promise<void>; remove?: () => Promise<void> } = {}) {
     const log: string[] = [];
+    /** 시작의 라벨 → 서버 이름 */
+    const starts = new Map<string, string>([['openmake.installing=true', '설치']]);
     const repo = {
         listUserServers: jest.fn().mockResolvedValue([]),
         getServerById: jest.fn().mockImplementation(async (id: string) => row(id, over.row)),
@@ -39,6 +41,7 @@ function setup(plan: Plan, over: { oom?: boolean; row?: Record<string, unknown>;
     };
     const clientFactory = jest.fn((config: ServerSpawnConfig) => {
         const name = `${config.id}${config.installing ? '(설치)' : ''}`;
+        starts.set(`openmake.startId=${config.startId}`, name);
         const next = plan[config.id].shift() ?? 'ok';
         let abort: (e: unknown) => void = () => undefined;
         return {
@@ -53,14 +56,14 @@ function setup(plan: Plan, over: { oom?: boolean; row?: Record<string, unknown>;
             on: jest.fn(), getPid: jest.fn().mockReturnValue(7), getStatus: jest.fn().mockReturnValue({ status: 'connected' }),
         };
     });
-    const ranOutOfMemory = jest.fn(async (_id: string, _since: number): Promise<boolean> => over.oom ?? true);
+    const ranOutOfMemory = jest.fn(async (_startId: string, _since: number): Promise<boolean> => (typeof over.oom === 'function' ? over.oom() : over.oom ?? true));
     const clearUnfinishedInstalls = jest.fn(async (id: string) => { log.push(`치움 ${id}`); await over.clear?.(); });
-    const removeInstallContainers = jest.fn(async () => { log.push('없앰'); await over.remove?.(); });
+    const removeContainers = jest.fn(async (label: string) => { log.push(`없앰 ${starts.get(label)}`); await over.remove?.(); });
     const repairRunnerCache = jest.fn(async () => ({ repaired: true as const, entry: 'd48a43ed96baaf3a' }));
     const userPool = new UserMCPPool();
-    const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: clientFactory as never, repairRunnerCache, installSteps: { ranOutOfMemory, clearUnfinishedInstalls, removeInstallContainers } });
+    const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: clientFactory as never, repairRunnerCache, installSteps: { ranOutOfMemory, clearUnfinishedInstalls, removeContainers } });
     const rows = (): Array<[string, unknown]> => repo.recordInstanceTransition.mock.calls.map((c: unknown[]) => [String(c[2]), c[4]]);
-    return { sv, log, rows, userPool, ranOutOfMemory, clearUnfinishedInstalls, clientFactory };
+    return { sv, log, rows, userPool, ranOutOfMemory, clearUnfinishedInstalls, removeContainers, repairRunnerCache, clientFactory };
 }
 
 describe('MCPLifecycleSupervisor — 설치하다 메모리가 모자란 서버', () => {
@@ -68,9 +71,11 @@ describe('MCPLifecycleSupervisor — 설치하다 메모리가 모자란 서버'
         const t = setup({ a: [failure, 'ok', 'ok'] });
         const before = Date.now();
         await expect(t.sv.spawnUserServer('u-1', 'a')).resolves.toBeDefined();
-        expect(t.log).toEqual(['띄움 a', '닫음 a', '없앰', '치움 a', '띄움 a(설치)', '연결 a(설치)', '닫음 a(설치)', '없앰', '띄움 a', '연결 a']);
+        expect(t.log).toEqual(['띄움 a', '닫음 a', '없앰 설치', '없앰 a', '치움 a', '띄움 a(설치)', '연결 a(설치)', '닫음 a(설치)', '없앰 설치', '띄움 a', '연결 a']);
         expect(t.rows()).toEqual([['starting', undefined], ['starting', MCP_INSTALL_FINISHED_NOTE], ['running', undefined]]);
-        expect(t.ranOutOfMemory).toHaveBeenCalledWith('a', expect.any(Number));
+        expect(t.ranOutOfMemory).toHaveBeenCalledWith(t.clientFactory.mock.calls[0][0].startId, expect.any(Number));
+        // 띄울 때마다 다른 ID 다
+        expect(new Set(t.clientFactory.mock.calls.map(([c]) => c.startId)).size).toBe(3);
         expect(t.ranOutOfMemory.mock.calls[0][1]).toBeGreaterThanOrEqual(before);
         expect(t.userPool.has('u-1', 'a')).toBe(true);
     });
@@ -78,14 +83,14 @@ describe('MCPLifecycleSupervisor — 설치하다 메모리가 모자란 서버'
     it('상한을 올려도 못 띄우면 처음 실패를 크래시 1건으로 남기고 끝낸다', async () => {
         const t = setup({ a: [closed, closed] });
         await expect(t.sv.spawnUserServer('u-1', 'a')).rejects.toThrow(/MCP 서버에 연결하지 못했습니다/);
-        expect(t.log).toEqual(['띄움 a', '닫음 a', '없앰', '치움 a', '띄움 a(설치)', '닫음 a(설치)', '없앰']);
+        expect(t.log).toEqual(['띄움 a', '닫음 a', '없앰 설치', '없앰 a', '치움 a', '띄움 a(설치)', '닫음 a(설치)', '없앰 설치']);
         expect(t.rows().map(([s]) => s)).toEqual(['starting', 'crashed']);
     });
 
     it('상한을 올린 시작이 시간 초과면 원래 상한으로 이어서 띄운다 — 설치는 끝났고 첫 준비가 느린 서버가 있다', async () => {
         const t = setup({ a: [closed, timedOut, 'ok'] });
         await expect(t.sv.spawnUserServer('u-1', 'a')).resolves.toBeDefined();
-        expect(t.log).toEqual(['띄움 a', '닫음 a', '없앰', '치움 a', '띄움 a(설치)', '닫음 a(설치)', '없앰', '띄움 a', '연결 a']);
+        expect(t.log).toEqual(['띄움 a', '닫음 a', '없앰 설치', '없앰 a', '치움 a', '띄움 a(설치)', '닫음 a(설치)', '없앰 설치', '띄움 a', '연결 a']);
         expect(t.rows()).toEqual([['starting', undefined], ['starting', MCP_INSTALL_TIMED_OUT_NOTE], ['running', undefined]]);
     });
 
@@ -109,15 +114,17 @@ describe('MCPLifecycleSupervisor — 설치하다 메모리가 모자란 서버'
         expect(refused.ranOutOfMemory).not.toHaveBeenCalled();
     });
 
-    it('앞서 띄운 설치 컨테이너가 남아 있으면 새로 설치하지 않고, 설치한 것이 남으면 다시 띄우지 않는다', async () => {
-        const before = setup({ a: [closed] }, { remove: () => Promise.reject(new Error('남음')) });
-        await expect(before.sv.spawnUserServer('u-1', 'a')).rejects.toThrow(/MCP 서버에 연결하지 못했습니다/);
-        expect(before.log).toEqual(['띄움 a', '닫음 a', '없앰']);
+    // 없애는 차례: 앞 설치의 것 → 실패한 시작의 것 → (설치) → 이번 설치의 것
+    it.each([
+        [1, ['띄움 a', '닫음 a', '없앰 설치']],
+        [2, ['띄움 a', '닫음 a', '없앰 설치', '없앰 a']],
+        [3, ['띄움 a', '닫음 a', '없앰 설치', '없앰 a', '치움 a', '띄움 a(설치)', '연결 a(설치)', '닫음 a(설치)', '없앰 설치']],
+    ])('%i번째 컨테이너를 없애지 못하면 거기서 그만둔다 — 남은 것과 함께 띄우지 않는다', async (nth, log) => {
         let calls = 0;
-        const after = setup({ a: [closed, 'ok'] }, { remove: async () => { calls += 1; if (calls === 2) throw new Error('남음'); } });
-        await expect(after.sv.spawnUserServer('u-1', 'a')).rejects.toThrow(/MCP 서버에 연결하지 못했습니다/);
-        expect(after.log.slice(-2)).toEqual(['닫음 a(설치)', '없앰']);
-        expect(after.rows().map(([s]) => s)).toEqual(['starting', 'crashed']);
+        const t = setup({ a: [closed, 'ok'] }, { remove: async () => { calls += 1; if (calls === nth) throw new Error('남음'); } });
+        await expect(t.sv.spawnUserServer('u-1', 'a')).rejects.toThrow(/MCP 서버에 연결하지 못했습니다/);
+        expect(t.log).toEqual(log);
+        expect(t.rows().map(([s]) => s)).toEqual(['starting', 'crashed']);
     });
 
     it('치우지 못해도 설치는 해 본다', async () => {
@@ -149,6 +156,37 @@ describe('MCPLifecycleSupervisor — 설치하다 메모리가 모자란 서버'
         expect(t.log).toContain('닫음 a(설치)');
         expect(t.clientFactory).toHaveBeenCalledTimes(2);
         expect(t.rows().map(([s]) => s)).not.toContain('crashed');
+    });
+
+    it('같은 서버를 쓰는 다른 사용자의 컨테이너는 묻지도 없애지도 않는다', async () => {
+        const owner = { user_id: 'u-1' };
+        const t = setup({ a: ['ok', closed, 'ok', 'ok'] }, { row: owner });
+        await t.sv.spawnUserServer('u-1', 'a');
+        owner.user_id = 'u-2';
+        await t.sv.spawnUserServer('u-2', 'a');
+        const [other, failed] = t.clientFactory.mock.calls.map(([c]) => c);
+        expect([other.user_id, failed.user_id]).toEqual(['u-1', 'u-2']);
+        expect(t.ranOutOfMemory.mock.calls.map(([id]) => id)).toEqual([failed.startId]);
+        expect(t.removeContainers.mock.calls.map(([l]) => l)).toEqual(['openmake.installing=true', `openmake.startId=${failed.startId}`, 'openmake.installing=true']);
+    });
+
+    it.each([
+        ['메모리 기록을 읽는 중', closed, 'oom'],
+        ['깨진 캐시를 치우는 중', broken, 'cache'],
+    ])('%s에 앱이 종료하면 크래시로 남기지 않는다', async (_name, failure, step) => {
+        let answer: () => void = () => undefined;
+        const waiting = new Promise<void>((r) => { answer = r; });
+        const t = setup({ a: [failure] }, { oom: async () => { await waiting; return false; } });
+        t.repairRunnerCache.mockImplementation(async () => { await waiting; return { repaired: false, reason: 'failed' } as never; });
+        const spawned = t.sv.spawnUserServer('u-1', 'a').catch((e: Error) => e.message);
+        const asked = step === 'oom' ? t.ranOutOfMemory : t.repairRunnerCache;
+        while (asked.mock.calls.length === 0) await new Promise((r) => setTimeout(r, 2));
+        const shutdown = t.sv.shutdownAll();
+        answer();
+        await expect(spawned).resolves.toMatch(/서버 시작을 멈췄습니다/);
+        await shutdown;
+        expect(t.rows().map(([s]) => s)).toEqual(['starting']);
+        expect(t.clientFactory).toHaveBeenCalledTimes(1);
     });
 
     it('차례를 기다리는 중에 멈추면 앞 설치를 기다리지 않고 바로 끝나고, 설치를 시작하지 않는다', async () => {
