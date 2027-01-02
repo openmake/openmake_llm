@@ -10,8 +10,14 @@ export interface StreamDelta {
     tool_calls?: Array<{ function?: { name?: string; arguments?: string } }>;
 }
 
-/** PURE: 추론, 본문, 도구 이름과 인자 */
-export function deltaText(delta: StreamDelta | undefined): string {
-    return (delta?.reasoning ?? delta?.reasoning_content ?? '') + (delta?.content ?? '')
-        + (delta?.tool_calls ?? []).map((c) => (c.function?.name ?? '') + (c.function?.arguments ?? '')).join('');
+/** 글이 온 통로 */
+export type DeltaChannel = 'reasoning' | 'content' | 'tool';
+
+/** PURE: 통로마다의 글 — 도구는 이름과 인자다 */
+export function deltaParts(delta: StreamDelta | undefined): Record<DeltaChannel, string> {
+    return {
+        reasoning: delta?.reasoning ?? delta?.reasoning_content ?? '',
+        content: delta?.content ?? '',
+        tool: (delta?.tool_calls ?? []).map((c) => (c.function?.name ?? '') + (c.function?.arguments ?? '')).join(''),
+    };
 }

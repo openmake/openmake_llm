@@ -32,8 +32,8 @@ import { streamChat, nonStreamChat } from './stream-parser';
 import { isCutAnswer } from './stream-abort';
 import { defaultStallLimits, withStallWatch, type StreamStallLimits } from './stream-stall';
 import { ProviderError } from '../providers/provider-errors';
-import { createCallLimiter, endedByLimit, withOutputCap } from './call-limits';
-import { deltaText } from './stream-delta';
+import { createCallLimiter, endedByLimit, noAnswerInTime, withOutputCap } from './call-limits';
+import { deltaParts } from './stream-delta';
 import { buildExtraBody } from './reasoning-adapter';
 import { buildSchedulingFields, mergeExtraBody } from './scheduling-fields';
 import { applyLocalSamplingPreset } from './sampling-preset';
@@ -244,7 +244,8 @@ export class LLMClient {
         const effectiveOptions = applyLocalSamplingPreset(
             withOutputCap(fitOptions, {
                 external: this.config.quotaExempt === true, contextTokens: knownContext(poolDecision.model),
-                inputTokens: () => estimateMessageTokens(effectiveMessages) + (advancedOptions?.tools?.length ? estimateTokens(JSON.stringify(advancedOptions.tools)) : 0),
+                inputTokens: () => Math.max(poolDecision.inputTokens ?? 0, estimateMessageTokens(effectiveMessages))
+                    + estimateTokens(JSON.stringify([advancedOptions?.tools ?? [], effectiveMessages.flatMap((m) => m.tool_calls ?? [])])),
             }), advancedOptions?.think, { external: this.config.quotaExempt === true, modelId: poolDecision.model },
         );
 
@@ -285,18 +286,20 @@ export class LLMClient {
         const stall = advancedOptions?.stall && {
             ...defaultStallLimits({ external: this.config.quotaExempt === true, inputTokens: estimateMessageTokens(effectiveMessages) }), ...advancedOptions.stall,
         };
-        const limiter = createCallLimiter({ model: poolDecision.model, signal: advancedOptions?.signal, maxMs: advancedOptions?.maxCallMs });
+        const limiter = createCallLimiter({ model: poolDecision.model, signal: advancedOptions?.signal, maxMs: advancedOptions?.maxCallMs, capSent: effectiveOptions?.num_predict !== undefined });
         return withSpan(
             'llm-client',
             'llm.chat',
             async (span) => {
                 const received = await (onToken
-                    ? withStallWatch(stall, { model: poolDecision.model, signal: limiter.signal }, (signal, touch) => streamChat(
+                    ? withStallWatch(stall, { model: poolDecision.model, signal: limiter.signal }, (signal, touch) => {
+                        signal?.addEventListener('abort', limiter.dispose, { once: true }); // 먼저 끝난 까닭 하나만 남긴다
+                        return streamChat(
                         this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, signal,
-                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, (delta) => { touch(); limiter.note(deltaText(delta)); advancedOptions?.onChunk?.(); }, advancedOptions?.onToolCallStart))
+                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, (delta) => { touch(); limiter.note(deltaParts(delta)); advancedOptions?.onChunk?.(); }, advancedOptions?.onToolCallStart);
+                    })
                     : nonStreamChat(this.openai, request, extraBody, limiter.signal)).catch((cause: unknown) => {
-                    // 아무것도 받지 못한 채 시간 상한에 닿았다 — 길이로 끝난 답이 아니라 응답이 없는 것이다
-                    const err = limiter.end() ? new ProviderError('UPSTREAM_TIMEOUT', '모델 호출이 시간 상한 안에 답하지 않음', cause) : cause;
+                    const err = limiter.end() ? noAnswerInTime(cause) : cause;
                     // 답을 받기 전에 끊은 호출도 답 도중에 끊긴 호출과 같게 적는다. 상류가 번호로 거절했거나 상류에 닿지 못한 것은 끊은 것이 아니다.
                     if ((advancedOptions?.signal?.aborted || (err instanceof ProviderError && err.code === 'UPSTREAM_TIMEOUT')) && typeof (err as { status?: unknown } | null)?.status !== 'number' && !(err instanceof APIConnectionError)) {
                         recordLlmRequestMetric({
@@ -312,7 +315,7 @@ export class LLMClient {
                     ttftMs: onToken && firstChunkAt !== null ? firstChunkAt - startedAt : null,
                     totalMs: Date.now() - startedAt,
                     promptTokens: result.metrics?.prompt_tokens ?? null,
-                    completionTokens: result.metrics?.completion_tokens ?? null,
+                    completionTokens: result.metrics?.completion_tokens ?? result.metrics?.estimated_output_tokens ?? null,
                     // 다 오기 전에 끊긴 답은 모델이 끝낸 것과 구별한다
                     finishReason: isCutAnswer(result) ? 'aborted' : result.metrics?.ended_by ?? result.metrics?.finish_reason ?? null,
                 });

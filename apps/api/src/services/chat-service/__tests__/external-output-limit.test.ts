@@ -42,7 +42,7 @@ const provider = (fixture: LlmFixture, providerId: string) => new OpenAICompatPr
 const resolved = (providerId: string, modelId: string, fixture: LlmFixture) =>
     ({ providerId, modelId, fullId: `${providerId}:${modelId}`, provider: provider(fixture, providerId) }) as unknown as ResolvedProvider;
 
-function run() {
+function run(extra: Record<string, unknown> = {}) {
     let shown = '';
     const deps = {
         currentUserContext: { userId: '3', role: 'user' },
@@ -50,7 +50,7 @@ function run() {
         skillRequiredToolNames: [TOOL], // 구조적으로 필수인 도구 턴(requirement=required)
         providerRouter: { resolve: jest.fn(async () => resolved('local-llm', 'qwen-test', local)), getExternalKeysRepo: () => undefined },
     } as never;
-    const req = { message: '이 사실을 찾아 줘', userId: '3', userRole: 'user' as const, clientRequestId: 'req-repro' };
+    const req = { message: '이 사실을 찾아 줘', userId: '3', userRole: 'user' as const, clientRequestId: 'req-repro', ...extra };
     return { out: streamFromExternalProvider(deps, resolved('ext-a', 'big-model', external), req as never, (t: string) => { shown += t; }), shown: () => shown };
 }
 
@@ -96,6 +96,35 @@ it.each([['인자가 깨진', '{"q":"앞'], ['인자가 비어 있는', '']])('%
     expect(out).toMatch(NOTICE);
 });
 
+it('여러 호출을 함께 쓰다 끝나면 이름만 온 앞의 호출도 실행하지 않는다', async () => {
+    const at = (index: number, args: string) => sseChunk({ tool_calls: [{ index, id: `c${index}`, type: 'function', function: { name: TOOL, arguments: args } }] });
+    externalReply = (i) => (i === 0 ? reply(at(0, ''), at(1, '{"q":"둘째"}'), length) : text('찾은 답'));
+    expect(await run().out).toBe('찾은 답');
+    expect(executeTool.mock.calls.map((c) => JSON.stringify(c)).join()).toContain('둘째');
+    expect(executeTool).toHaveBeenCalledTimes(1);
+});
+
+it('도구 차례를 다 쓴 뒤의 마지막 답이 길이로 끝나도 까닭을 알린다', async () => {
+    let asked = 0;
+    externalReply = () => {
+        asked += 1;
+        const last = JSON.stringify(external.requests.at(-1) ?? '').includes('도구 호출 한도에 도달');
+        return last ? reply(content('<artifact id="a" kind="code" lang="python" title="t">\nprint(1)'), length) : reply(toolCall(`{"q":"${asked}"}`), sseChunk({}, { finish_reason: 'tool_calls' }));
+    };
+    const r = run();
+    const out = await r.out;
+    expect(asked).toBeGreaterThan(2);
+    expect(out).toContain('print(1)\n</artifact>\n\n답이 길이');
+    expect(r.shown()).toBe(out);
+});
+
+it('API 가 부르면 글은 받은 그대로 두고 까닭만 넘긴다', async () => {
+    externalReply = () => reply(content('{"a": [1, 2'), length);
+    const onAnswerLimited = jest.fn();
+    expect(await run({ limitNotice: false, onAnswerLimited }).out).toBe('{"a": [1, 2');
+    expect(onAnswerLimited.mock.calls).toEqual([['length']]);
+});
+
 it('본문 없이 끝나도 다시 묻지 않고 까닭을 보인다', async () => {
     externalReply = () => reply(sseChunk({ role: 'assistant' }), length);
     const out = await run().out;
@@ -115,6 +144,8 @@ it.each([
     ['코드 블록', '이렇게 씁니다.\n```python\nprint(1)', '\n```\n\n답이 길이'],
     ['긴 울타리의 코드 블록', '````md\n```\n안쪽\n```', '\n````\n\n답이 길이'],
     ['닫힌 코드 블록', '```\n하나\n```\n끝', '끝\n\n답이 길이'],
+    ['긴 코드 블록 뒤의 산출물', `\`\`\`python\n${'x = 1\n'.repeat(20)}\`\`\`\n<artifact id="a" kind="code" lang="python" title="t">\nprint(1)`, 'print(1)\n</artifact>\n\n답이 길이 상한에'],
+    ['코드로 적은 산출물 태그', '태그는 `<artifact id="a" kind="code">` 입니다', '입니다\n\n답이 길이'],
 ])('쓰다 만 블록은 닫고 알린다: %s', async (_name, body, tail) => {
     externalReply = () => reply(content(body), length);
     const r = run();
@@ -122,7 +153,9 @@ it.each([
     expect(out).toContain(tail);
     expect(out?.startsWith(body)).toBe(true);
     expect(r.shown()).toBe(out);
-    expect(extractedArtifactInfos(out ?? '')).toHaveLength(body.startsWith('<artifact') ? 1 : 0);
+    const cut = tail.includes('</artifact>');
+    expect(out?.includes('위 산출물은 완성되지 않았습니다.')).toBe(cut);
+    if (cut) expect(extractedArtifactInfos(out ?? '').map((a) => a.title)).toContain('t');
 });
 
 it('우리가 시간으로 끝낸 답은 시간이라고 알린다', async () => {

@@ -3,8 +3,10 @@
  */
 let lines: (i: number) => string;
 let upstreamAborted = false;
+let sentBody = '';
 function fakeFetch(_input: string | URL | Request, init?: RequestInit): Promise<Response> {
     const signal = init?.signal as AbortSignal | undefined;
+    sentBody = String(init?.body);
     let timer: NodeJS.Timeout;
     const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -55,13 +57,21 @@ describe.each([
         const out = await make().streamChat({ messages: [{ role: 'user', content: 'q' }], modelId: 'm', tools }, { onToken: () => undefined, onToolCall, onUsage });
         expect(out).toMatchObject({ finishReason: 'length', usage: { finish_reason: 'length' } });
         expect(out.usage.ended_by).toBe(endedBy);
-        expect(out.usage.completion_tokens).toBeGreaterThan(10);
+        expect([out.usage.completion_tokens, (out.usage.estimated_output_tokens ?? 0) > 10]).toEqual([undefined, true]);
         expect(out.content).toMatch(text);
         expect(out.toolCalls ?? []).toEqual([]);
         expect(onToolCall).not.toHaveBeenCalled();
-        expect(onUsage).toHaveBeenLastCalledWith(out.usage); // 사용량 기록도 받은 만큼
+        expect(onUsage).toHaveBeenLastCalledWith(out.usage);
         expect(upstreamAborted).toBe(true);
     });
+});
+
+it.each([['적지 않으면 공급자의 기본값', undefined, 4096], ['더 큰 값은 공통 상한까지', 90_000, 40_000], ['더 작은 값은 그대로', 300, 300]])('외부 모델에 청하는 길이 — %s', async (_name, maxTokens, expected) => {
+    lines = (i) => (i === 0 ? delta({ content: '글' }) : 'data: [DONE]\n\n');
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 40);
+    await compat().streamChat({ messages: [{ role: 'user', content: 'q' }], modelId: 'm', maxTokens, abortSignal: stop.signal }, {}).catch(() => undefined);
+    expect(JSON.parse(sentBody)).toMatchObject({ max_tokens: expected });
 });
 
 it('사용자가 중지한 것은 길이로 끝난 것이 아니다', async () => {

@@ -18,7 +18,7 @@
  *
  * @module providers/chatgpt-oauth/provider
  */
-import { createCallLimiter } from '../../llm/call-limits';
+import { createCallLimiter, noAnswerInTime } from '../../llm/call-limits';
 import OpenAI from 'openai';
 import {
     IProvider,
@@ -48,6 +48,7 @@ import {
     toResponsesTools,
     toResponsesToolChoice,
     ResponsesStreamCollector,
+    eventParts,
     ToolNameCodec,
     type ResponsesStreamEvent,
 } from './responses-mapping';
@@ -287,7 +288,8 @@ export class ChatGPTOAuthProvider implements IProvider {
         }
 
         let aborted = false;
-        opts.abortSignal?.addEventListener('abort', () => { aborted = true; });
+        const onAbort = (): void => { aborted = true; };
+        opts.abortSignal?.addEventListener('abort', onAbort);
         const limiter = createCallLimiter({ model: opts.modelId, signal: opts.abortSignal });
         // 무응답 감시 — openai-compat-provider streamChat 과 같다(providers/stream-stall-watchdog).
         const watchdog = createStallWatchdog({
@@ -295,6 +297,7 @@ export class ChatGPTOAuthProvider implements IProvider {
             idleMs: LLM_TIMEOUTS.EXTERNAL_STREAM_IDLE_TIMEOUT_MS,
             callerSignal: limiter.signal,
         });
+        watchdog.signal.addEventListener('abort', limiter.dispose, { once: true }); // 먼저 끝난 까닭 하나만 남긴다
 
         const collector = new ResponsesStreamCollector(codec);
         try {
@@ -321,12 +324,12 @@ export class ChatGPTOAuthProvider implements IProvider {
 
             for await (const event of stream as unknown as AsyncIterable<ResponsesStreamEvent>) {
                 watchdog.touch();
-                limiter.note(typeof (event as { delta?: unknown }).delta === 'string' ? (event as { delta: string }).delta : '');
                 if (aborted || limiter.end()) break;
                 collector.handleEvent(event, callbacks);
+                limiter.note(eventParts(event));
             }
             // SDK 스트림은 본문 도중 abort 를 받으면 오류 없이 끝난다 — 시한 만료면 아래 catch 에서 UPSTREAM_TIMEOUT 으로 바꾼다.
-            if (!aborted && watchdog.stalled()) throw new Error('stream stalled');
+            if (!aborted && !limiter.end() && watchdog.stalled()) throw new Error('stream stalled');
 
             const failure = collector.getFailure();
             if (failure && !aborted) {
@@ -339,6 +342,7 @@ export class ChatGPTOAuthProvider implements IProvider {
             if (aborted) {
                 throw new ProviderError('UPSTREAM_ERROR', 'ChatGPT(Codex) 호출 중단', err);
             }
+            if (limiter.end()) throw withReceivedText(noAnswerInTime(err), collector.receivedText());
             const phase = watchdog.stalled();
             if (phase) {
                 logger.warn(`[ExternalStream] stall phase=${phase} waited=${watchdog.waitedMs()} provider=${this.id} model=${opts.modelId}`);
@@ -346,6 +350,7 @@ export class ChatGPTOAuthProvider implements IProvider {
             }
             throw withReceivedText(mapChatGPTError(err), collector.receivedText());
         } finally {
+            opts.abortSignal?.removeEventListener('abort', onAbort);
             watchdog.dispose();
             limiter.dispose();
         }

@@ -11,6 +11,7 @@
  * @module providers/chatgpt-oauth/responses-mapping
  */
 import { limitMetrics, type CallEnd } from '../../llm/call-limits';
+import type { DeltaChannel } from '../../llm/stream-delta';
 import type { ChatMessage, ToolDefinition, UsageMetrics } from '../../llm';
 import type { ChatStreamCallbacks, ChatStreamResult } from '../i-provider';
 import { inferImageMime } from '../../utils/image-mime';
@@ -147,6 +148,12 @@ export function toResponsesToolChoice(
 }
 
 /* ── 스트리밍 이벤트 수집 ──────────────────────────────────── */
+
+/** PURE: 이벤트 하나가 나른 글 — 통로마다 */
+export function eventParts(event: ResponsesStreamEvent): Partial<Record<DeltaChannel, string>> {
+    if (typeof event.delta !== 'string') return {};
+    return { [event.type.includes('reasoning') ? 'reasoning' : event.type.includes('function_call') ? 'tool' : 'content']: event.delta };
+}
 
 /** Responses SSE 이벤트 중 본 모듈이 소비하는 최소 형태 */
 export interface ResponsesStreamEvent {

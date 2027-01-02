@@ -1,5 +1,6 @@
 /**
- * 길이로 끝난 답의 안내문 — 답 끝에 붙고 답과 함께 저장된다. 다음 턴의 모델도 읽으므로 "계속" 이라고 하면 이어 쓸 수 있다.
+ * 길이로 끝난 답의 안내문 — 답 끝에 붙고 답과 함께 저장된다. 사람이 보는 글이라 다음 턴의 모델에는 빼고 보낸다(withoutLimitNotices).
+ * "계속" 이라고 하면 모델은 잘린 앞 답을 보고 이어 쓴다.
  *
  * @module prompts/chat-output-limit
  */
@@ -43,7 +44,31 @@ const NOTICES: Record<string, Record<CallEnd, string>> = {
     },
 };
 
+/** 쓰다 만 산출물을 닫았을 때 안내문 뒤에 붙는다 */
+const UNFINISHED_ARTIFACT: Record<string, string> = {
+    ko: '위 산출물은 완성되지 않았습니다.',
+    en: 'The artifact above is unfinished.',
+    ja: '上の成果物は未完成です。',
+    zh: '上面的产物尚未完成。',
+    es: 'El artefacto de arriba está incompleto.',
+    de: 'Das Artefakt oben ist unvollständig.',
+    fr: "L'artefact ci-dessus est incomplet.",
+};
+
 /** 사용자 언어의 안내문 — 모르는 언어면 영어 */
-export function getOutputLimitNotice(end: CallEnd, langCode: string | undefined): string {
-    return (NOTICES[(langCode ?? 'ko').toLowerCase().split('-')[0]] ?? NOTICES.en)[end];
+export function getOutputLimitNotice(end: CallEnd, langCode: string | undefined, unfinishedArtifact = false): string {
+    const asked = (langCode ?? 'ko').toLowerCase().split('-')[0];
+    const lang = NOTICES[asked] ? asked : 'en';
+    return NOTICES[lang][end] + (unfinishedArtifact ? ` ${UNFINISHED_ARTIFACT[lang]}` : '');
+}
+
+const ALL_NOTICES = Object.entries(NOTICES).flatMap(([lang, byEnd]) => Object.values(byEnd).flatMap((n) => [`${n} ${UNFINISHED_ARTIFACT[lang]}`, n]));
+
+/** PURE: 다음 턴의 모델에 보낼 이력 — 앞 답에 붙은 안내문을 뺀다 */
+export function withoutLimitNotices<T extends { role: string; content: string }>(history: T[] | undefined): T[] | undefined {
+    return history?.map((m) => {
+        if (m.role !== 'assistant' || typeof m.content !== 'string') return m;
+        const notice = ALL_NOTICES.find((n) => m.content.includes(n));
+        return notice ? { ...m, content: m.content.replace(notice, '').trimEnd() } : m;
+    });
 }

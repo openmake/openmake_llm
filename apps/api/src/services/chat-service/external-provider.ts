@@ -43,7 +43,6 @@ import { DelegationNotMadeError } from './confirmed-delegation';
 import { delegatedResult } from './delegated-turn';
 import { createThinkingCap } from './thinking-cap';
 import { dropUnfinishedCalls, limitEndOf, limitEnding } from './output-limit';
-import type { CallEnd } from '../../llm/call-limits';
 import { toolRouteOf } from '../../llm/external-tool-policy';
 import { withoutAnsweredChoices } from './install-intent';
 
@@ -206,7 +205,6 @@ export async function runExternalStream(
     /** 본문 없이 끝나 안내문으로 답했는가(하네스 C3) — 요청 기록을 정상 완료와 구분한다 */
     let emptyAnswer: { reasoningOnly: boolean } | null = null;
     /** 마지막 턴이 길이로 끝났으면 그 까닭 */
-    let endedBy: CallEnd | null = null;
     let result: import('../../providers/i-provider').ChatStreamResult | undefined;
     let inputTokensTotal = 0;
     let outputTokensTotal = 0;
@@ -346,7 +344,6 @@ export async function runExternalStream(
                 // 한 번 더 유도해 답변 본문을 강제한다. (재시도는 1회 — suppressTools 진입 후 break)
                 const noText = !(result.content && result.content.trim());
                 const noTools = !result.toolCalls || result.toolCalls.length === 0;
-                endedBy = limitEndOf(result);
                 if (!suppressTools && noText && noTools) {
                     // 확정한 위임인데 모델이 작업 목표를 쓰지 못했다 — 아래 강제 도구 규칙(실패로 끝낼 수 있다) 대신 일반 경로로 답한다
                     if (delegating && turn === 0) throw new DelegationNotMadeError('모델이 작업 목표를 쓰지 못했다', thinkingOff);
@@ -357,7 +354,7 @@ export async function runExternalStream(
                     const forcedEmpty = forced?.afterEmpty(hasDeterministicAnswerOf(state));
                     if (forcedEmpty === 'keep') break;
                     if (forcedEmpty) throw forcedEmpty;
-                    if (endedBy) break; // 길이로 끝난 턴은 다시 묻지 않는다 — 또 그만큼 쓴다
+                    if (limitEndOf(result)) break; // 길이로 끝난 턴은 다시 묻지 않는다 — 또 그만큼 쓴다
                     toolRouter.noteEmptyRetry();
                     logger.warn('⚠️ 외부 LLM 빈 응답(텍스트·도구 모두 없음) — 도구 비활성 최종 턴으로 답변 강제');
                     suppressTools = true;
@@ -511,8 +508,10 @@ export async function runExternalStream(
             throwIfAborted(req, result.toolCalls?.length ?? 0);
         }
 
-        // 길이로 끝난 답이면 왜 끝났는지 답 끝에 알린다
-        if (endedBy) {
+        // 길이로 끝난 답이면 왜 끝났는지 답 끝에 알린다 — 마지막 호출로 정한다(위 C 의 강제 답도). API 응답은 글을 그대로 두고 finish_reason 으로 알린다
+        const endedBy = limitEndOf(result);
+        if (endedBy) req.onAnswerLimited?.(endedBy);
+        if (endedBy && req.limitNotice !== false) {
             const ending = limitEnding(result.content ?? '', endedBy, ctx.resolvedLanguage || req.userLanguagePreference);
             if (ending) onToken(ending, undefined);
             result = { ...result, content: `${result.content ?? ''}${ending}` };

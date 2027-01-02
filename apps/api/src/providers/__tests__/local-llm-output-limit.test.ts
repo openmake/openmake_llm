@@ -61,8 +61,8 @@ const rows = (): string[] => metric.mock.calls.map(([row]) => (row as { finishRe
 
 describe.each([
     ['본문', ROLE, (i: number) => sse({ content: `글 ${i} ` }), /^글 0 글 1 /],
-    // 본문 없이 추론만 온 답을 본문으로 쓸지는 파서의 복구 규칙이 정한다 — 여기서는 끝나는 것만 본다
-    ['추론', ROLE, (i: number) => sse({ reasoning_content: `생각 ${i} ` }), /^(생각 0 |$)/],
+    ['추론', ROLE, (i: number) => sse({ reasoning_content: `생각 ${i} ` }), /^$/],
+    ['본문에 섞인 추론', ROLE, (i: number) => sse({ content: i === 0 ? '<think>' : `생각 ${i} ` }), /^/],
     ['도구 인자', ROLE + TEXT + toolArgs('{"a":"', true), (i: number) => toolArgs(`글 ${i} `), /^하나 둘 셋$/],
     ['글로 새어 나온 도구 호출', ROLE + TEXT + sse({ content: '<tool_call>\n<function=t>' }), (i: number) => sse({ content: `글 ${i} ` }), /^하나 둘 셋$/],
 ] as const)('%s이 끝없이 오면', (_name, first, more, text) => {
@@ -80,7 +80,11 @@ describe.each([
         await sleep(50);
         expect(closed).toBe(1);
         expect(rows()).toEqual([row]);
-        expect(r.result?.usage.completion_tokens).toBeGreaterThan(10); // 상류의 사용량이 없어 받은 조각 수를 적는다
+        if (_name.includes('추론')) expect(r.result?.content).toBe(''); // 쓰다 만 추론은 답이 아니다
+        // 상류의 사용량이 없다 — 어림은 따로 적고 실측 자리에는 넣지 않는다
+        expect(r.result?.usage.completion_tokens).toBeUndefined();
+        expect(r.result?.usage.estimated_output_tokens).toBeGreaterThan(10);
+        expect(metric.mock.calls.at(-1)?.[0]).toMatchObject({ completionTokens: r.result?.usage.estimated_output_tokens });
     });
 });
 
@@ -100,7 +104,7 @@ it('같은 토막을 되풀이하면 끝낸다 — 도구 인자도', async () =
 });
 
 it('상한에 닿지 않은 답은 그대로다', async () => {
-    MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS = 3; // 글이 든 조각이 딱 셋이다
+    MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS = 4; // 어림으로 세 토큰쯤이다
     answer = (res) => { open(res, `${ROLE}${TEXT}${sse({}, 'stop')}`); res.end('data: [DONE]\n\n'); };
     expect((await ask()).result).toMatchObject({ content: '하나 둘 셋', finishReason: 'stop' });
 });

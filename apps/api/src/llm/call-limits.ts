@@ -7,8 +7,12 @@
  *
  * @module llm/call-limits
  */
+import { MODEL_POOL_CONFIG } from '../config/model-pool';
 import { MODEL_CALL_LIMITS } from '../config/runtime-limits-model-call';
+import { ProviderError } from '../providers/provider-errors';
 import { createLogger } from '../utils/logger';
+import { CALL_LIMIT_REACHED } from './stream-abort';
+import type { DeltaChannel } from './stream-delta';
 import type { ModelOptions, UsageMetrics } from './types';
 
 const logger = createLogger('CallLimits');
@@ -20,19 +24,50 @@ const CONTEXT_MARGIN_TOKENS = 1024;
 const INPUT_ESTIMATE_SCALE = 1.25;
 
 /**
- * PURE: 요청에 실을 출력 상한을 채운다.
- * 비어 있을 때는 문맥에 상한만큼 자리가 있는 것이 확실할 때만 채운다 — 자리가 모자라면 문맥이 먼저 끝내고, 모르면 받으면서 센다(createCallLimiter).
- * 외부 공급자에는 받는 이름이 달라 채우지 않는다.
+ * PURE: 요청에 실을 출력 상한 — 부른 쪽의 값, 공통 상한, 문맥에 남은 자리 가운데 가장 작은 것.
+ * 입력이 아주 길어 남은 자리를 장담할 수 없으면, 모델을 고를 때 출력 몫으로 남겨 둔 만큼(MODEL_POOL_CONFIG)은 청한다.
+ * 외부 공급자에는 모델마다 받는 한도가 달라 부른 쪽이 정한 값만 줄이고, 정하지 않았으면 받으면서 어림한다(createCallLimiter). 문맥을 모르는 모델도 같다.
  */
 export function withOutputCap(
     options: ModelOptions | undefined, p: { external: boolean; contextTokens: number | undefined; inputTokens: () => number },
 ): ModelOptions | undefined {
     const cap = MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS;
     if (cap <= 0) return options;
-    if (options?.num_predict !== undefined) return options.num_predict > cap ? { ...options, num_predict: cap } : options;
-    if (p.external || !p.contextTokens) return options;
-    const room = p.contextTokens - p.inputTokens() * INPUT_ESTIMATE_SCALE - CONTEXT_MARGIN_TOKENS;
-    return room < cap ? options : { ...options, num_predict: cap };
+    const asked = options?.num_predict;
+    const known = !p.external && p.contextTokens ? p.contextTokens : undefined;
+    if (known === undefined && asked === undefined) return options;
+    const most = Math.min(asked ?? cap, cap, known === undefined ? Infinity : roomFor(known, p.inputTokens()));
+    return most === asked ? options : { ...options, num_predict: most };
+}
+
+/** PURE: 요청에 항상 상한을 싣는 공급자의 값 — 공통 상한까지만 */
+export function cappedMaxTokens(asked: number): number {
+    return MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS > 0 ? Math.min(asked, MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS) : asked;
+}
+
+/** 아무것도 받지 못한 채 시간 상한에 닿은 호출의 오류 — 길이로 끝난 답이 아니라 응답이 없는 것이다 */
+export const noAnswerInTime = (cause: unknown): ProviderError => new ProviderError('UPSTREAM_TIMEOUT', '모델 호출이 시간 상한 안에 답하지 않음', cause);
+
+function roomFor(contextTokens: number, inputTokens: number): number {
+    const left = contextTokens - CONTEXT_MARGIN_TOKENS;
+    return Math.floor(Math.max(
+        left - inputTokens * INPUT_ESTIMATE_SCALE,
+        Math.min(left - inputTokens, MODEL_POOL_CONFIG.routingMaxTokensDefault),
+        MODEL_POOL_CONFIG.minOutputTokens,
+    ));
+}
+
+/**
+ * PURE: 글의 출력 토큰 어림 — 조각을 어떻게 나눠 받았든 같다. 상류가 사용량을 주기 전이나 주지 않을 때 쓴다.
+ * 한글·한자·가나는 글자마다 0.6, 로마자·숫자·기호는 0.25, 나머지는 0.5 로 세고 이어진 빈칸은 하나로 본다.
+ */
+export function roughOutputTokens(text: string): number {
+    let tokens = 0;
+    for (const ch of text.replace(/\s+/g, ' ')) {
+        const code = ch.codePointAt(0) ?? 0;
+        tokens += code < 0x80 ? 0.25 : (code >= 0x3040 && code <= 0x9FFF) || (code >= 0xAC00 && code <= 0xD7A3) || (code >= 0xFF00 && code <= 0xFFEF) ? 0.6 : 0.5;
+    }
+    return tokens;
 }
 
 const KEY_CHARS = 64;
@@ -53,65 +88,81 @@ export function repeatedTailPeriod(text: string, span: number, maxPeriod: number
 export interface CallLimiter {
     /** 상류에 넘길 신호 — 상한에 닿거나 호출자가 멈추면 끊긴다 */
     readonly signal: AbortSignal;
-    /** 조각 하나가 나른 글(추론·본문·도구 인자) — 화면에 내보내지 않는 것도 넘긴다 */
-    note(text: string): void;
-    /** 이 상한이 끝낸 호출이면 그 까닭 */
+    /** 조각 하나가 나른 글 — 화면에 내보내지 않는 것도 넘긴다. 처리한 뒤에 넘긴다(상한에 닿은 조각의 글도 답이다) */
+    note(parts: Partial<Record<DeltaChannel, string>>): void;
+    /** 이 상한이 끝낸 호출이면 그 까닭 — 먼저 끝난 까닭이 따로 있으면(중지, 무응답) 비어 있다 */
     end(): CallEnd | undefined;
-    /** 받은 출력 토큰의 하한 — 글이 든 조각은 적어도 한 토큰이다 */
+    /** 받은 출력 토큰의 어림 */
     tokens(): number;
+    /** 타이머를 거두고 더는 끝내지 않는다 */
     dispose(): void;
 }
 
-/** 받는 동안의 상한. maxMs 는 그 호출이 일부러 더 길게(또는 짧게) 잡은 시간이다. */
-export function createCallLimiter(p: { model: string; signal?: AbortSignal; maxMs?: number }): CallLimiter {
+/** 상류에 상한을 보냈으면 상류가 정확히 끝낸다 — 그때의 어림은 상류가 지키지 않을 때만 걸리게 넉넉히 둔다 */
+const SENT_CAP_SLACK = 1.5;
+
+/** 받는 동안의 상한. maxMs 는 그 호출이 일부러 더 길게(또는 짧게) 잡은 시간, capSent 는 출력 상한을 요청에 실었는가다. */
+export function createCallLimiter(p: { model: string; signal?: AbortSignal; maxMs?: number; capSent?: boolean }): CallLimiter {
     const controller = new AbortController();
     const maxMs = p.maxMs ?? MODEL_CALL_LIMITS.MAX_MS;
+    const maxTokens = MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS * (p.capSent ? SENT_CAP_SLACK : 1);
     const startedAt = Date.now();
+    const tails: Record<DeltaChannel, { text: string; unchecked: number }> = {
+        reasoning: { text: '', unchecked: 0 }, content: { text: '', unchecked: 0 }, tool: { text: '', unchecked: 0 },
+    };
     let tokens = 0;
-    let tail = '';
-    let sinceCheck = 0;
     let ended: CallEnd | undefined;
+    let closed = false;
 
     const stop = (why: CallEnd): void => {
-        if (ended || p.signal?.aborted) return;
+        if (ended || closed || p.signal?.aborted) return;
         ended = why;
-        logger.warn(`상한에 닿아 호출을 끝냈다 by=${why} model=${p.model} ms=${Date.now() - startedAt} tokens>=${tokens}`);
-        controller.abort();
+        logger.warn(`상한에 닿아 호출을 끝냈다 by=${why} model=${p.model} ms=${Date.now() - startedAt} tokens~${Math.round(tokens)}`);
+        controller.abort(CALL_LIMIT_REACHED);
     };
     const timer = maxMs > 0 ? setTimeout(() => stop('time_limit'), maxMs) : undefined;
     timer?.unref();
 
+    const repeats = (channel: DeltaChannel, text: string): boolean => {
+        const span = MODEL_CALL_LIMITS.REPETITION_CHARS;
+        if (span <= 0) return false;
+        const tail = tails[channel];
+        tail.text += text;
+        tail.unchecked += text.length;
+        if (tail.text.length < span || tail.unchecked < span / 10) return false;
+        tail.unchecked = 0;
+        tail.text = tail.text.slice(-span);
+        return repeatedTailPeriod(tail.text, span, MODEL_CALL_LIMITS.REPETITION_MAX_PERIOD_CHARS) !== null;
+    };
+
     return {
         signal: p.signal ? AbortSignal.any([p.signal, controller.signal]) : controller.signal,
-        note(text) {
-            if (!text || ended) return;
-            tokens += 1;
-            if (MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS > 0 && tokens > MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS) { stop('length'); return; }
-            const span = MODEL_CALL_LIMITS.REPETITION_CHARS;
-            if (span <= 0) return;
-            tail += text;
-            sinceCheck += text.length;
-            if (tail.length < span || sinceCheck < span / 10) return;
-            sinceCheck = 0;
-            tail = tail.slice(-span);
-            if (repeatedTailPeriod(tail, span, MODEL_CALL_LIMITS.REPETITION_MAX_PERIOD_CHARS) !== null) stop('repetition');
+        note(parts) {
+            for (const channel of ['reasoning', 'content', 'tool'] as const) {
+                const text = parts[channel];
+                if (!text || ended || closed) continue;
+                tokens += roughOutputTokens(text);
+                if (maxTokens > 0 && tokens > maxTokens) stop('length');
+                else if (repeats(channel, text)) stop('repetition');
+            }
         },
         end: () => ended,
-        tokens: () => tokens,
-        dispose: () => clearTimeout(timer),
+        tokens: () => Math.ceil(tokens),
+        dispose: () => { closed = true; clearTimeout(timer); },
     };
 }
 
-/** PURE: 상한이 끝낸 답 — 끊긴 답이 아니라 길이로 끝난 답으로 바꾼다 */
-export function endedByLimit<T extends { aborted?: true; metrics?: UsageMetrics }>(out: T, end: CallEnd, tokens: number): T {
+/** PURE: 상한이 끝낸 답 — 끊긴 답이 아니라 길이로 끝난 답으로 바꾼다. */
+export function endedByLimit<T extends { aborted?: true; content: string; metrics?: UsageMetrics }>(out: T, end: CallEnd, tokens: number): T {
     const { aborted: _aborted, ...rest } = out;
     return { ...rest, metrics: limitMetrics(out.metrics, end, tokens) } as T;
 }
 
-/** PURE: 사용량은 답의 끝에 오므로 상한이 끝낸 호출에는 없다 — 받은 토큰의 하한을 적는다 */
+/** PURE: 사용량은 답의 끝에 오므로 상한이 끝낸 호출에는 없다 — 받은 글의 어림을 따로 적는다. 어림은 수치 기록에만 쓰고 한도와 원장에는 넣지 않는다 */
 export function limitMetrics(metrics: UsageMetrics | undefined, end: CallEnd, tokens: number): UsageMetrics {
     return {
-        ...metrics, completion_tokens: metrics?.completion_tokens ?? tokens, finish_reason: 'length',
+        ...metrics, finish_reason: 'length',
+        ...(metrics?.completion_tokens === undefined && { estimated_output_tokens: tokens }),
         ...(end !== 'length' && { ended_by: end }),
     };
 }

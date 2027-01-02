@@ -331,6 +331,7 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
                 apiKeyId: req.apiKeyId,
                 clusterManager,
                 abortSignal,
+                limitNotice: false,
                 onToken: (token: string) => {
                     if (abortSignal.aborted) {
                         return;
@@ -416,6 +417,7 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
             apiKeyId: req.apiKeyId,
             clusterManager,
             abortSignal,
+            limitNotice: false,
             onToken: () => {
                 // non-streaming endpoint intentionally ignores token events
             },

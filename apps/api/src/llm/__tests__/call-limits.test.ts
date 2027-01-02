@@ -4,7 +4,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { MODEL_CALL_LIMITS } from '../../config/runtime-limits-model-call';
-import { createCallLimiter, repeatedTailPeriod, withOutputCap } from '../call-limits';
+import { createCallLimiter, repeatedTailPeriod, roughOutputTokens, withOutputCap } from '../call-limits';
+import { deltaParts } from '../stream-delta';
 
 describe('요청에 싣는 출력 상한', () => {
     const at = { external: false, contextTokens: 200_000, inputTokens: (): number => 1000 };
@@ -17,7 +18,11 @@ describe('요청에 싣는 출력 상한', () => {
         ['외부도 더 큰 값은 줄인다', { num_predict: 90_000 }, { ...at, external: true }, 40_000],
         ['외부는 채우지 않는다', undefined, { ...at, external: true }, undefined],
         ['문맥을 모르면 채우지 않는다', undefined, { ...at, contextTokens: undefined }, undefined],
-        ['문맥에 자리가 모자라면 채우지 않는다', undefined, { ...at, inputTokens: (): number => 130_000 }, undefined],
+        ['문맥을 몰라도 더 큰 값은 줄인다', { num_predict: 90_000 }, { ...at, contextTokens: undefined }, 40_000],
+        ['문맥에 남은 자리가 더 작으면 그만큼만', undefined, { ...at, inputTokens: (): number => 130_000 }, 200_000 - 1024 - 162_500],
+        ['부른 쪽의 값도 남은 자리까지만', { num_predict: 38_000 }, { ...at, inputTokens: (): number => 130_000 }, 200_000 - 1024 - 162_500],
+        ['남은 자리를 장담할 수 없을 만큼 길면 모델을 고를 때 남겨 둔 몫만', undefined, { ...at, inputTokens: (): number => 170_000 }, 16_384],
+        ['그때도 더 작은 값은 그대로', { num_predict: 500 }, { ...at, inputTokens: (): number => 170_000 }, 500],
     ] as const)('%s', (_name, options, p, expected) => {
         const out = withOutputCap(options, p);
         expect(out?.num_predict).toBe(expected);
@@ -29,16 +34,52 @@ it('사용자가 먼저 중지했으면 그 뒤에 넘은 상한은 까닭이 �
     const stop = new AbortController();
     const limiter = createCallLimiter({ model: 'm', signal: stop.signal });
     stop.abort();
-    for (let i = 0; i <= MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS; i++) limiter.note('a');
+    for (let i = 0; i <= MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS; i++) limiter.note({ content: '가나' });
     limiter.dispose();
     expect([limiter.end(), limiter.signal.aborted]).toEqual([undefined, true]);
+});
+
+describe('받은 글의 출력 어림', () => {
+    const text = '한글과 English 를 섞어 쓴 글입니다.\n    const a = 1;\n'.repeat(40);
+    const count = (size: number): number => {
+        const limiter = createCallLimiter({ model: 'm' });
+        for (let i = 0; i < text.length; i += size) limiter.note({ content: text.slice(i, i + size) });
+        limiter.dispose();
+        return limiter.tokens();
+    };
+    it('조각을 어떻게 나눠 받아도 거의 같다', () => {
+        expect(Math.abs(count(1) - count(text.length)) / count(text.length)).toBeLessThan(0.15);
+        expect(count(50)).toBeGreaterThan(count(text.length) * 0.95);
+    });
+    it('한글 천 자는 600, 영문 천 자는 250 으로 본다', () => {
+        expect([Math.round(roughOutputTokens('가'.repeat(1000))), roughOutputTokens('a'.repeat(1000))]).toEqual([600, 250]);
+    });
+    it('상한을 상류에 보냈으면 상류가 지키지 않을 때만 어림으로 끝낸다', () => {
+        const { MAX_OUTPUT_TOKENS: max } = MODEL_CALL_LIMITS;
+        const ends = (capSent: boolean, tokens: number): string | undefined => {
+            const limiter = createCallLimiter({ model: 'm', capSent });
+            limiter.note({ content: Array.from({ length: tokens }, (_, i) => String(i)).join('').slice(0, tokens * 4) });
+            limiter.dispose();
+            return limiter.end();
+        };
+        expect([ends(false, max * 1.1), ends(true, max * 1.1), ends(true, max * 1.6)]).toEqual(['length', undefined, 'length']);
+    });
+    it('거둔 뒤에는 끝내지 않는다 — 다른 까닭이 먼저다', () => {
+        const limiter = createCallLimiter({ model: 'm' });
+        limiter.dispose();
+        limiter.note({ content: 'a'.repeat(1_000_000) });
+        expect([limiter.end(), limiter.signal.aborted]).toEqual([undefined, false]);
+    });
+    it('글이 온 통로를 나눈다', () => {
+        expect(deltaParts({ reasoning_content: '생각', content: '글', tool_calls: [{ function: { name: 't', arguments: '{' } }] })).toEqual({ reasoning: '생각', content: '글', tool: 't{' });
+    });
 });
 
 describe('되풀이 판정', () => {
     const { REPETITION_CHARS: SPAN, REPETITION_MAX_PERIOD_CHARS: PERIOD } = MODEL_CALL_LIMITS;
     const feed = (text: string): string | undefined => {
         const limiter = createCallLimiter({ model: 'm' });
-        for (let i = 0; i < text.length && !limiter.end(); i += 7) limiter.note(text.slice(i, i + 7));
+        for (let i = 0; i < text.length && !limiter.end(); i += 7) limiter.note({ content: text.slice(i, i + 7) });
         limiter.dispose();
         return limiter.end();
     };
@@ -55,6 +96,15 @@ describe('되풀이 판정', () => {
         ['한 파일을 두 번 쓴 글', Array.from({ length: 900 }, (_, i) => `const v${i} = ${i * 7};`).join('\n').repeat(2)],
         ['되풀이가 끝나고 이어진 글', `${paragraph.repeat(500)}여기부터는 다른 글입니다.`],
     ])('%s은 자르지 않는다', (_name, text) => { expect(feed(text)).toBeUndefined(); });
+
+    it('통로마다 따로 본다 — 추론과 본문에 같은 글이 번갈아 와도 이어 붙여 보지 않는다', () => {
+        const limiter = createCallLimiter({ model: 'm' });
+        for (let i = 0; i < SPAN * 1.5; i += paragraph.length * 2) { limiter.note({ reasoning: paragraph }); limiter.note({ content: paragraph }); }
+        expect(limiter.end()).toBeUndefined();
+        for (let i = 0; i < SPAN; i += paragraph.length) limiter.note({ tool: paragraph });
+        limiter.dispose();
+        expect(limiter.end()).toBe('repetition');
+    });
 
     it('토막이 정한 길이보다 길면 되풀이로 보지 않는다', () => {
         const unit = Array.from({ length: PERIOD }, (_, i) => String.fromCharCode(0xac00 + (i * 31) % 9000)).join('');
@@ -95,4 +145,17 @@ describe('상한 없이 나가는 길이 없다', () => {
         expect(callers.filter((f) => !/max_tokens: /.test(read(f)) || !/timeoutMs: /.test(read(f)))).toEqual([]);
     });
     it.each(SHORT)('%s 는 출력 길이를 적어 보낸다', (f) => { expect(read(f)).toMatch(/max_tokens: /); });
+});
+
+describe('환경 변수로 정한 되풀이 길이', () => {
+    const load = (value: string): number => {
+        const before = process.env.LLM_CALL_REPETITION_CHARS;
+        process.env.LLM_CALL_REPETITION_CHARS = value;
+        try {
+            let chars = -1;
+            jest.isolateModules(() => { chars = (require('../../config/runtime-limits-model-call') as typeof import('../../config/runtime-limits-model-call')).MODEL_CALL_LIMITS.REPETITION_CHARS; });
+            return chars;
+        } finally { if (before === undefined) delete process.env.LLM_CALL_REPETITION_CHARS; else process.env.LLM_CALL_REPETITION_CHARS = before; }
+    };
+    it.each([['0', 0], ['10', 1000], ['5000', 5000], ['-3', 24_000], ['글', 24_000]])('%s → %i', (value, expected) => { expect(load(value)).toBe(expected); });
 });
