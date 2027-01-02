@@ -6,29 +6,10 @@
  * @since 2026-02-07
  */
 
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { createLogger } from '../utils/logger';
 import { RETRY_DEFAULTS } from '../config/runtime-limits';
 
 const logger = createLogger('RetryWrapper');
-
-const kindsOnly = new AsyncLocalStorage<true>();
-
-/**
- * fn 이 하는 DB 작업의 재시도 로그에 오류의 글 대신 종류(오류 코드나 이름)만 남긴다.
- * 오류의 글에 로그에 남기지 않기로 한 값이 섞일 수 있는 경로가 쓴다. fn 이 기다리지 않고 시작해 둔 작업에도 이어진다.
- */
-export function withErrorKindsOnly<T>(fn: () => T): T {
-    return kindsOnly.run(true, fn);
-}
-
-/** 로그에 적을 오류. 코드는 이 파일이 아는 것만 적는다 */
-function errorForLog(err: unknown): string {
-    if (!kindsOnly.getStore()) return err instanceof Error ? err.message : String(err);
-    const code = (err as { code?: unknown } | null | undefined)?.code;
-    if (typeof code === 'string' && RETRYABLE_ERROR_CODES.has(code)) return code;
-    return err instanceof Error ? err.name : typeof err;
-}
 
 /** 재시도 가능한 PostgreSQL 에러 코드 */
 const RETRYABLE_ERROR_CODES = new Set([
@@ -162,7 +143,7 @@ export async function withRetry<T>(
 
             logger.warn(
                 `[${operation}] 재시도 ${attempt + 1}/${maxRetries} (${delay.toFixed(0)}ms 후)`,
-                { error: errorForLog(err) }
+                { error: err instanceof Error ? err.message : String(err) }
             );
 
             await new Promise(resolve => setTimeout(resolve, delay));
@@ -204,7 +185,7 @@ export async function withTransaction<T>(
             await client.query('ROLLBACK');
         } catch (rollbackErr) {
             logger.warn(
-                `[Transaction] ROLLBACK 실패 — 원본 에러 유지: ${errorForLog(rollbackErr)}`,
+                `[Transaction] ROLLBACK 실패 — 원본 에러 유지: ${rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)}`,
             );
         }
         throw err;

@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { buildCspPolicy, createCspNonce, cspWsSources, CSP_HEADER, reportingEndpointsHeader } from "@/lib/csp-policy";
 import { ARTIFACT_FRAME_SHELL } from "@/lib/artifact-frame-shell";
-import { buildRemoteCsp, isRemotePath, REMOTE_HEADERS, REMOTE_ROUTE, remoteMark } from "@/lib/remote-route";
 import {
   ARTIFACT_FRAME_PERMISSIONS_POLICY,
   artifactFrameAppOrigins,
@@ -22,15 +21,9 @@ import {
  *
  * 아티팩트 셸(`ARTIFACT_FRAME_SHELL.PATH`)은 다른 갈래다 — 앱 정책이 아니라 셸 자기 정책(lib/artifact-frame-csp, 강제)을
  * 붙인다. 셸 정책은 앱 출처를 요청 Host 로 계산해야 해서(정적 next.config 헤더로는 알 수 없다) 여기서 만든다.
- *
- * 폰 화면(`REMOTE_ROUTE.PATH`)도 다른 갈래다 — 자기 정책(lib/remote-route, 강제)과, 루트 레이아웃이 앱의 틀을 빼게 하는 표를 붙인다.
  */
 export function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === ARTIFACT_FRAME_SHELL.PATH) return artifactShellResponse(request);
-  if (isRemotePath(request.nextUrl.pathname)) return remoteResponse(request);
-  // 셋째 항목은 `/%72emote` 처럼 풀면 같은 주소가 되는 미리 받기도 잡는다. 첫째 항목이 빼는 것이니 아무것도 붙이지 않는다.
-  // `next-router-prefetch` 는 Next 가 여기 오기 전에 지워서 가르지 못한다 — 그 요청에는 보고 전용 정책이 붙는다(승인된 예외, tests/web/remote-other-routes)
-  if (request.headers.get("purpose") === "prefetch") return NextResponse.next();
 
   const nonce = createCspNonce();
   const policy = buildCspPolicy({
@@ -42,7 +35,6 @@ export function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   // Next 는 요청의 Content-Security-Policy 를 Report-Only 보다 먼저 읽는다 — 클라이언트가 보낸 값이 이 nonce 를 가리지 못하게 지운다
   requestHeaders.delete(CSP_HEADER.ENFORCE);
-  requestHeaders.delete(REMOTE_ROUTE.HEADER);
   requestHeaders.set(CSP_HEADER.NONCE, nonce);
   requestHeaders.set(CSP_HEADER.REPORT_ONLY, policy);
 
@@ -69,25 +61,6 @@ function artifactShellResponse(request: NextRequest) {
   return response;
 }
 
-/** 폰 화면 — 강제 CSP. Next 가 요청의 이 정책에서 nonce 를 읽어 자기 스크립트에 붙인다. 위반 보고는 보내지 않는다 */
-function remoteResponse(request: NextRequest) {
-  const nonce = createCspNonce();
-  const policy = buildRemoteCsp({
-    nonce,
-    isDev: process.env.NODE_ENV === "development",
-    host: request.headers.get("host"),
-  });
-  const headers = new Headers(request.headers);
-  headers.delete(CSP_HEADER.REPORT_ONLY);
-  headers.set(CSP_HEADER.NONCE, nonce);
-  headers.set(CSP_HEADER.ENFORCE, policy);
-  headers.set(REMOTE_ROUTE.HEADER, remoteMark());
-  const response = NextResponse.next({ request: { headers } });
-  response.headers.set(CSP_HEADER.ENFORCE, policy);
-  for (const [name, value] of Object.entries(REMOTE_HEADERS)) response.headers.set(name, value);
-  return response;
-}
-
 export const config = {
   matcher: [
     {
@@ -110,8 +83,5 @@ export const config = {
     },
     // 아티팩트 셸 — 셸 자기 CSP(강제, lib/artifact-frame-csp)를 요청 때 붙인다. 위와 같은 이유로 문자열 리터럴(JSON PATH 와 같은 값).
     { source: "/artifact-frame.html" },
-    // 폰 화면 — 미리 받기(prefetch)로 온 것도 잡는다. 첫째 항목은 그것을 빼서, 그대로 두면 앱의 틀이 실린 채 나간다.
-    // `$` 가 있어야 이 주소만 잡는다 — "/remote" 로 적으면 Next 가 `/remote/`·`/remote%2F` 도 잡는다.
-    { source: "/(remote$)" },
   ],
 };

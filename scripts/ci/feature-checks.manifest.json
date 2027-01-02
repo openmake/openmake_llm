@@ -94,7 +94,14 @@
     "tests/e2e/mcp-server-ingest.spec.ts": "없어진 구 웹 화면(#mcp-import-from-git-btn)을 누르던 시나리오라 실행되지 않았다 — 설치 흐름은 apps/api/src/__tests__/install.routes.test.ts 와 tests/web/install-flow.test.tsx 가 검증한다",
     "apps/api/src/services/chat-service/answer-verifier.test.ts": "어느 클라이언트도 verifyAnswer 를 보내지 않아(웹 메뉴는 이미 없고 iOS·CLI 도 보내지 않음) 쓰이지 않던 답변 검증(judge 1회 점검)을 서버·웹에서 지웠다 — 웹이 verifyAnswer 를 보내지 않는 것은 tests/web/chat-tools.test.tsx 가, 채팅 WS 경로는 sockets/__tests__/ws-chat-language.test.ts·ws-chat-session-continuity.test.ts 가 검증한다",
     "apps/api/src/data/models/__tests__/legacy-schema.test.ts": "baseline 과 어긋난 인라인 폴백 스키마(LEGACY_SCHEMA)를 지우며 함께 삭제 — baseline 파일을 못 찾으면 멈추는 것과 그 파일을 적용하는 것은 apps/api/src/data/models/__tests__/schema-initializer.test.ts 가 검증한다",
-    "apps/api/src/config/__tests__/extension-agent-provenance.test.ts": "운영에서 늘 켜 쓰던 EXTENSION_AGENT_BUNDLE_PROVENANCE 스위치를 지우며 함께 삭제 — 스위치 읽기(기본 끔·true 만 켬)만 보던 시험이다. 승인 대기 목록이 늘 확장 출처를 싣는 것은 apps/api/src/__tests__/user-agents-pending-origin.controller.test.ts 와 apps/api/src/__tests__/data/repositories/extension-agent-approval-lifecycle.db.test.ts 가 검증한다"
+    "apps/api/src/config/__tests__/extension-agent-provenance.test.ts": "운영에서 늘 켜 쓰던 EXTENSION_AGENT_BUNDLE_PROVENANCE 스위치를 지우며 함께 삭제 — 스위치 읽기(기본 끔·true 만 켬)만 보던 시험이다. 승인 대기 목록이 늘 확장 출처를 싣는 것은 apps/api/src/__tests__/user-agents-pending-origin.controller.test.ts 와 apps/api/src/__tests__/data/repositories/extension-agent-approval-lifecycle.db.test.ts 가 검증한다",
+    "apps/api/src/remote-relay/__tests__/address.socket.test.ts": "원격 중계를 지우며 함께 삭제 — 그 경로를 이제 다른 경로와 같이 채팅 소켓이 받는다. 채팅 소켓의 붙기와 키 스코프는 apps/api/src/sockets/__tests__/ws-api-key-scope.socket.test.ts 와 apps/api/src/sockets/__tests__/ws-auth-api-key.test.ts 가 검증한다",
+    "apps/api/src/remote-relay/__tests__/chat.socket.test.ts": "원격 중계를 지우며 함께 삭제 — 그 경로를 이제 다른 경로와 같이 채팅 소켓이 받는다. 채팅 소켓의 붙기와 키 스코프는 apps/api/src/sockets/__tests__/ws-api-key-scope.socket.test.ts 와 apps/api/src/sockets/__tests__/ws-auth-api-key.test.ts 가 검증한다",
+    "apps/api/src/remote-relay/__tests__/records.socket.test.ts": "원격 중계를 지우며 함께 삭제 — 그 경로를 이제 다른 경로와 같이 채팅 소켓이 받는다. 채팅 소켓의 붙기와 키 스코프는 apps/api/src/sockets/__tests__/ws-api-key-scope.socket.test.ts 와 apps/api/src/sockets/__tests__/ws-auth-api-key.test.ts 가 검증한다",
+    "apps/api/src/remote-relay/__tests__/retry.socket.test.ts": "원격 중계를 지우며 함께 삭제 — 그 경로를 이제 다른 경로와 같이 채팅 소켓이 받는다. 채팅 소켓의 붙기와 키 스코프는 apps/api/src/sockets/__tests__/ws-api-key-scope.socket.test.ts 와 apps/api/src/sockets/__tests__/ws-auth-api-key.test.ts 가 검증한다",
+    "apps/api/src/remote-relay/__tests__/rooms.test.ts": "원격 중계를 지우며 함께 삭제 — 그 경로를 이제 다른 경로와 같이 채팅 소켓이 받는다. 채팅 소켓의 붙기와 키 스코프는 apps/api/src/sockets/__tests__/ws-api-key-scope.socket.test.ts 와 apps/api/src/sockets/__tests__/ws-auth-api-key.test.ts 가 검증한다",
+    "apps/api/src/remote-relay/__tests__/socket.socket.test.ts": "원격 중계를 지우며 함께 삭제 — 그 경로를 이제 다른 경로와 같이 채팅 소켓이 받는다. 채팅 소켓의 붙기와 키 스코프는 apps/api/src/sockets/__tests__/ws-api-key-scope.socket.test.ts 와 apps/api/src/sockets/__tests__/ws-auth-api-key.test.ts 가 검증한다",
+    "apps/api/src/utils/__tests__/client-ip.test.ts": "원격 중계와 함께 쓰려고 나눴던 utils/client-ip 를 rate-limiters 로 되돌리며 함께 삭제 — 횟수 제한의 동작은 apps/api/src/__tests__/rate-limiter-behavior.test.ts 와 rate-limiter-isolation.test.ts 가 검증한다"
   },
   "deletedSources": {
     "apps/api/src/services/task-sandbox/browser-session-script.ts": ["apps/api/src/services/task-sandbox/browser-handover.test.ts", "apps/api/src/__tests__/services/task-sandbox/shared-browser-flow.db.test.ts"],
@@ -180,7 +187,11 @@
       "apps/api/src/config/__tests__/system-settings-overlay.test.ts"
     ],
     "apps/api/src/config/extension-agent-provenance.ts": ["apps/api/src/__tests__/user-agents-pending-origin.controller.test.ts"],
-    "apps/api/src/config/addon-list-state.ts": ["apps/api/src/addon-host/__tests__/list-reflect-db-state.test.ts", "apps/api/src/addon-host/__tests__/routes.test.ts"]
+    "apps/api/src/config/addon-list-state.ts": ["apps/api/src/addon-host/__tests__/list-reflect-db-state.test.ts", "apps/api/src/addon-host/__tests__/routes.test.ts"],
+    "apps/api/src/config/remote-relay.ts": ["apps/api/src/sockets/__tests__/ws-api-key-scope.socket.test.ts"],
+    "apps/api/src/remote-relay/rooms.ts": ["apps/api/src/sockets/__tests__/ws-api-key-scope.socket.test.ts"],
+    "apps/api/src/remote-relay/socket.ts": ["apps/api/src/sockets/__tests__/ws-api-key-scope.socket.test.ts", "apps/api/src/sockets/__tests__/ws-auth-api-key.test.ts", "apps/api/src/__tests__/ws-origin-validation.test.ts"],
+    "apps/api/src/utils/client-ip.ts": ["apps/api/src/__tests__/rate-limiter-behavior.test.ts", "apps/api/src/__tests__/rate-limiter-isolation.test.ts"]
   },
   "fixedTests": {
     "apps/api/src/services/task-sandbox/sandbox.ts": ["apps/api/src/services/task-sandbox/browser-run.test.ts", "apps/api/src/services/task-sandbox/sandbox.test.ts"],

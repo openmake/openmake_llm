@@ -59,11 +59,9 @@ const GUEST_RESULT: WebSocketAuthResult = {
  * (tokenExpiresAtMs = 키의 expires_at 또는 null). 검증 축은 REST requireApiKey 와 동일
  * (해시 조회 + is_active + expires_at).
  */
-export async function resolveAuthFromApiKey(
+async function resolveAuthFromApiKey(
     plainKey: string,
-    logger: { info(msg: string): void; warn(msg: string, meta?: unknown): void },
-    /** 인증한 뒤에도 도는 사용 기록. 그것이 끝나는 때를 알아야 하는 쪽이 받는다. 거절되지 않는다 */
-    onRecording?: (recording: Promise<void>) => void,
+    logger: ReturnType<typeof createLogger>,
 ): Promise<WebSocketAuthResult> {
     if (!isValidApiKeyFormat(plainKey)) return { ...GUEST_RESULT, authFailure: 'api_key_invalid' };
     try {
@@ -80,10 +78,9 @@ export async function resolveAuthFromApiKey(
         if (!user.is_active) return { ...GUEST_RESULT, authFailure: 'account_disabled' };
         logger.info(`[WS] API key 인증 연결: userId=${user.id}`);
         // 연결당 1회 사용 기록 — 연결을 기다리게 하지 않고, 기록 실패가 인증 결과를 바꾸지 않게 한다.
-        const recording = Promise.resolve()
+        void Promise.resolve()
             .then(() => db.recordApiKeyUsage(key.id, 0))
             .catch((e: unknown) => logger.warn('[WS] API key 사용 기록 실패:', e));
-        onRecording?.(recording);
         return {
             userId: String(user.id),
             userRole: (user.role as 'admin' | 'user' | 'guest') || 'user',
