@@ -44,7 +44,7 @@ test('시험을 묶지 못하면 돌려서 드러낸다', () => {
 });
 
 test('ci.yml 은 빌드 뒤에, PR 의 머지 커밋을 기준 브랜치의 끝과 견줘 부른다', () => {
-  const { steps } = yaml.load(readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8')).jobs.ci;
+  const { steps } = yaml.load(readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8')).jobs.checks;
   const at = (name) => steps.findIndex((step) => step.name === name);
   const [build, ask, run] = ['Gate 2: TypeScript Build', 'PR: web tests needed?', 'PR: web tests'].map(at);
   assert.ok(build >= 0 && build < ask && ask < run);

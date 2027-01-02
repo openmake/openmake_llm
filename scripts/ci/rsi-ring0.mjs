@@ -24,6 +24,7 @@ export const REVIEWED_PATHS = [
   'scripts/pipeline/github.mjs',
   'scripts/pipeline/promotion.mjs',
   '.github/workflows/ci.yml',
+  'scripts/ci/release-only-pr.mjs', // 참이면 CI 가 해시 검사를 포함한 시험 묶음을 건너뛴다
   '.github/workflows/ring0-review.yml',
   '.github/workflows/auto-merge.yml',
 ];

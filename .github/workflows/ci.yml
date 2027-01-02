@@ -1,8 +1,9 @@
 # ==============================================================
 # GitHub Actions CI Pipeline
 # ==============================================================
-# 게이트(실제 순서): Contract Drift → Installer Lint → Dependency Audit → Jest → DB Tests(1.5) → TypeScript Build → 웹 시험(닿는 PR 만) → File Size Guard
-#   → ESLint → Add-on Boundary(ratchet) → ESLint·i18n(apps/web) → Routing Eval → Response Eval → 7~12 mock 평가
+# 작업: Scope(문자열·커밋 신원 검사, 출시 PR 판별) → 동시에 Jest / DB Tests / Build · Web · Lint · Eval → CI Gate(결과를 모은다)
+#   release-please 의 출시 PR 은 가운데 셋 대신 Release PR checks 만 돈다. 브랜치 보호는 CI Gate 하나만 요구한다.
+#   되풀이되는 준비 단계는 YAML 앵커(&checkout 등)로 한 번만 적는다.
 # 로컬 `npm test`/`npm run build`/`npm run lint` 와 같은 스크립트로 돈다(별도 미러 스크립트 없음).
 # Docker 빌드·이미지 사용 없음(프로젝트 방침) — 예외: Gate 1.5 DB 테스트용 PostgreSQL 서비스 컨테이너(설계 D3, 이 job 안에서만 사는 빈 DB)
 # 대상: main·dev 로 가는 PR 과 main push. dev 에 합칠 때도 같은 게이트를 지난다 — 검사가 dev → main PR 에 몰리면
@@ -30,62 +31,30 @@ env:
   TOKEN_ENCRYPTION_KEY: '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff'
 
 jobs:
-  ci:
-    name: CI Gate (Test → Build → Size → Lint)
+  # 빠른 공통 검사와, 나머지 작업 중 무엇을 돌릴지 정하는 일. 여기서 실패하면 뒤 작업은 시작하지 않고 CI Gate 가 실패한다.
+  scope:
+    name: Scope
     runs-on: ubuntu-latest
-    # 15 → 25 (2026-08-01): 게이트 6종 총 소요가 13~15분으로 상한에 붙어,
-    # 모든 게이트가 success 인데도 15분 02초에 job 이 cancelled 된 사례가 있었다(#421 1차).
-    # 실제 실행 시간 단축(Jest 병렬화·게이트 분리)은 별도 과제.
-    # 25 → 35 (2026-09-02): 총 소요가 21~24분(Jest 단독 ~19분)으로 다시 상한에 붙어
-    # 게이트 16단계 전부 success 인데 25분 00초에 cancelled 된 사례 재발(#711 1차).
-    # 35 → 50 (2026-09-17): Jest 단독 ~33분(4,000건 대)으로 마지막 게이트(Response Pattern mock)가
-    # 35분 02초에 cancelled 됐다(#912 1차 — 그 앞 게이트 전부 success). Jest 병렬화는 여전히 별도 과제.
-    timeout-minutes: 50
-
+    timeout-minutes: 10
     # Source CI executes repository code with a read-only token.
     permissions:
       contents: read
-
-    # DB 통합 테스트(*.db.test.ts)용 일회용 PostgreSQL(pgvector — knowledge add-on 마이그레이션이 vector 확장을 만든다).
-    # Gate 1.5 만 TEST_DATABASE_URL 로 쓴다. 포트 5433 — model-assignments DB 테스트는 :5432 URL 이면 스스로 skip 한다.
-    # 이미지는 infra/docker-compose.yml 의 기본 DB 이미지와 같은 판이어야 한다(scripts/ci/db-image-pin.test.mjs).
-    services:
-      postgres:
-        image: pgvector/pgvector:1.0.0-pg16-trixie
-        env:
-          POSTGRES_USER: openmake
-          POSTGRES_PASSWORD: openmake_test
-          POSTGRES_DB: openmake_llm_test
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd "pg_isready -U openmake -d openmake_llm_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
+    outputs:
+      release_only: ${{ steps.release-only.outputs.release_only }}
     steps:
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup Node.js
+      - &node
+        name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.node-version'
           cache: 'npm'
-      # npm 은 .npm-version 판으로 — 서버(omk env update)·설치기와 같은 판을 쓴다(node 에 딸린 판은 node 판마다 다르다).
-      - name: npm (.npm-version)
-        shell: bash
-        run: npm install -g --no-audit --no-fund "npm@$(tr -d '[:space:]' < .npm-version)" && npm -v
-
-      # 모노레포 npm workspaces — 루트 npm ci 한 번이면 모든 workspace 설치 + hoisting.
-      # (apps/api 에서 중복 npm ci 하면 hoisting 이 깨져 web-scraper 의 playwright-core
-      #  dynamic import 가 tsc 에서 TS2307 로 실패함 — 루트 설치만 유지)
-      - name: Install dependencies
-        run: npm ci
 
       # ─── Gate 0.1: Environment-specific strings ───
       # 환경 고유 정보(조직 서버·계정·주소) 차단 — 범용 규칙 + 저장소 밖 조직 목록(비밀값 OMK_FORBIDDEN_STRINGS, 쉼표·줄바꿈 구분).
@@ -109,6 +78,114 @@ jobs:
           HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           EXCLUDE: ${{ ((github.event_name == 'push' && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.base.ref != 'main')) && 'origin/main' || '' }}
         run: node scripts/ci/commit-identity.mjs "$BASE" "$HEAD_SHA" --exclude "$EXCLUDE"
+
+      # release-please 가 만든 출시 PR 은 판 번호와 변경 기록만 바꾼다 — 그 내용은 main 에 들어올 때 이미 전체 묶음을 지났고,
+      # 병합된 뒤 main push 에서 전체가 다시 돈다. 그래서 출시 PR 은 아래 release 작업만 돈다. 조건이 하나라도 어긋나면 전체를 돌린다.
+      - name: "Release PR?"
+        id: release-only
+        run: node scripts/ci/release-only-pr.mjs >> "$GITHUB_OUTPUT"
+
+  jest:
+    name: Jest
+    needs: scope
+    if: needs.scope.outputs.release_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - *checkout
+      - *node
+      # npm 은 .npm-version 판으로 — 서버(omk env update)·설치기와 같은 판을 쓴다(node 에 딸린 판은 node 판마다 다르다).
+      - &npm
+        name: npm (.npm-version)
+        shell: bash
+        run: npm install -g --no-audit --no-fund "npm@$(tr -d '[:space:]' < .npm-version)" && npm -v
+
+      # 모노레포 npm workspaces — 루트 npm ci 한 번이면 모든 workspace 설치 + hoisting.
+      # (apps/api 에서 중복 npm ci 하면 hoisting 이 깨져 web-scraper 의 playwright-core
+      #  dynamic import 가 tsc 에서 TS2307 로 실패함 — 루트 설치만 유지)
+      - &install
+        name: Install dependencies
+        run: npm ci
+
+      # ─── Gate 1: Jest ───
+      # 로컬 `npm test` 와 **같은 러너**로 돈다. 이전에는 bun test 로 돌렸는데, 로컬은 jest 라
+      # 러너가 갈라져 있었다 — bun 은 jest.resetModules 등 일부 API 를 지원하지 않아 실측 시
+      # 12개가 러너 차이만으로 실패했다. 게다가 대상이 src/__tests__ **직속**(비재귀)이라
+      # 서브디렉토리·인라인 테스트 86개는 애초에 게이트 밖이었다. jest 로 통일해 전량을 본다.
+      #
+      # DB 가 필요한 테스트(*.db.test.ts)는 여기서는 TEST_DATABASE_URL 이 없어 스스로 describe.skip 하고, Gate 1.5 가 따로 돌린다.
+      - name: "Gate 1: Jest"
+        run: npm test
+        env:
+          # supertest 반복 호출이 rate limit 에 걸리지 않도록 — jest.setup.ts 와 같은 축
+          CI: 'true'
+
+  db:
+    name: DB Tests
+    needs: scope
+    if: needs.scope.outputs.release_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    # DB 통합 테스트(*.db.test.ts)용 일회용 PostgreSQL(pgvector — knowledge add-on 마이그레이션이 vector 확장을 만든다).
+    # Gate 1.5 만 TEST_DATABASE_URL 로 쓴다. 포트 5433 — model-assignments DB 테스트는 :5432 URL 이면 스스로 skip 한다.
+    # 이미지는 infra/docker-compose.yml 의 기본 DB 이미지와 같은 판이어야 한다(scripts/ci/db-image-pin.test.mjs).
+    services:
+      postgres:
+        image: pgvector/pgvector:1.0.0-pg16-trixie
+        env:
+          POSTGRES_USER: openmake
+          POSTGRES_PASSWORD: openmake_test
+          POSTGRES_DB: openmake_llm_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U openmake -d openmake_llm_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - *checkout
+      - *node
+      - *npm
+      - *install
+
+      # 시험은 패키지를 소스로 읽지만, 마이그레이션 CLI(ts-node)는 빌드한 패키지로 읽는다.
+      - name: Build packages
+        run: npm run build:packages
+
+      # ─── Gate 1.5: DB Tests ───
+      # 위 PostgreSQL 서비스에 코어+add-on 마이그레이션을 적용하고(scripts/setup-test-db.sh, psql·.env 불필요)
+      # *.db.test.ts 만 --runInBand 로 돌린다(scripts/ci/run-db-tests.mjs). "db tests ran: N" 이 0 이면(전부 skip —
+      # 변수가 jest 에 닿지 않음) 실패로 본다. Gate 1 에는 변수를 주지 않는다 — 주면 jest.setup-after-env 의 pg 차단이 풀려
+      # 단위 테스트까지 실 DB 에 붙는다.
+      - name: "Gate 1.5: DB Tests (PostgreSQL)"
+        env:
+          TEST_DATABASE_URL: postgresql://openmake:openmake_test@localhost:5433/openmake_llm_test
+          CI: 'true'
+        run: |
+          bash scripts/setup-test-db.sh
+          npm run test:db
+
+  # 빌드 산출물을 쓰는 단계(웹 시험·평가)가 함께 있다.
+  checks:
+    name: Build · Web · Lint · Eval
+    needs: scope
+    if: needs.scope.outputs.release_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - *checkout
+      - *node
+      - *npm
+      - *install
 
       # ─── Gate 0: API Contract Drift ───
       # packages/api-contracts 산출물이 TS SoT(swagger/spec-core·shared-types)와 일치하는지 검사.
@@ -181,35 +258,10 @@ jobs:
 
       # ─── Gate 0.7: Dependency Audit ───
       # 운영 의존성(--omit=dev)의 high 이상 npm 권고가 새로 생기면 막는다(F28.8). 기존 부채는
-      # .audit-allowlist.json 에 사유·만료일과 함께 — 만료가 지나면 다시 실패한다. 수 초짜리라 Jest 앞에 둔다.
-      - name: "Gate 0.7: Dependency Audit"
+      # .audit-allowlist.json 에 사유·만료일과 함께 — 만료가 지나면 다시 실패한다.
+      - &audit
+        name: "Gate 0.7: Dependency Audit"
         run: npm run audit:gate
-
-      # ─── Gate 1: Jest ───
-      # 로컬 `npm test` 와 **같은 러너**로 돈다. 이전에는 bun test 로 돌렸는데, 로컬은 jest 라
-      # 러너가 갈라져 있었다 — bun 은 jest.resetModules 등 일부 API 를 지원하지 않아 실측 시
-      # 12개가 러너 차이만으로 실패했다. 게다가 대상이 src/__tests__ **직속**(비재귀)이라
-      # 서브디렉토리·인라인 테스트 86개는 애초에 게이트 밖이었다. jest 로 통일해 전량을 본다.
-      #
-      # DB 가 필요한 테스트(*.db.test.ts)는 여기서는 TEST_DATABASE_URL 이 없어 스스로 describe.skip 하고, Gate 1.5 가 따로 돌린다.
-      - name: "Gate 1: Jest"
-        run: npm test
-        env:
-          # supertest 반복 호출이 rate limit 에 걸리지 않도록 — jest.setup.ts 와 같은 축
-          CI: 'true'
-
-      # ─── Gate 1.5: DB Tests ───
-      # 위 PostgreSQL 서비스에 코어+add-on 마이그레이션을 적용하고(scripts/setup-test-db.sh, psql·.env 불필요)
-      # *.db.test.ts 만 --runInBand 로 돌린다(scripts/ci/run-db-tests.mjs). "db tests ran: N" 이 0 이면(전부 skip —
-      # 변수가 jest 에 닿지 않음) 실패로 본다. Gate 1 에는 변수를 주지 않는다 — 주면 jest.setup-after-env 의 pg 차단이 풀려
-      # 단위 테스트까지 실 DB 에 붙는다.
-      - name: "Gate 1.5: DB Tests (PostgreSQL)"
-        env:
-          TEST_DATABASE_URL: postgresql://openmake:openmake_test@localhost:5433/openmake_llm_test
-          CI: 'true'
-        run: |
-          bash scripts/setup-test-db.sh
-          npm run test:db
 
       # ─── Gate 2: TypeScript Build ───
       # 웹 글꼴은 fontsource 패키지로 자체 호스팅한다(2026-10-31) — 예전 next/font/google 은 빌드 때 Google 응답에
@@ -361,3 +413,56 @@ jobs:
           path: apps/api/logs/*-evaluation-*.json
           if-no-files-found: ignore
           retention-days: 30
+
+  # 출시 PR 만 도는 확인. npm ci 는 잠금 파일과 각 package.json 의 판이 맞지 않으면 실패한다.
+  release:
+    name: Release PR checks
+    needs: scope
+    if: needs.scope.outputs.release_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - *checkout
+      - *node
+      - *npm
+      - *install
+      - *audit
+      - name: "release-please runtime contract"
+        run: |
+          npm ci --prefix scripts/pipeline/release-please --ignore-scripts --no-audit --no-fund
+          node --test scripts/pipeline/release-please/release-pr.contract.test.mjs
+
+  # 브랜치 보호가 요구하는 유일한 검사다 — 이름을 바꾸면 병합이 막힌다(scripts/pipeline/configuration.mjs 도 이 이름을 본다).
+  # 건너뛴 필수 검사는 GitHub 이 통과로 세므로 always() 로 늘 돌고, 작업 결과를 하나씩 기대와 견준다.
+  # 기대와 다르면(실패·취소·뜻하지 않은 건너뜀) 실패한다.
+  ci:
+    name: CI Gate (Test → Build → Size → Lint)
+    needs: [scope, jest, db, checks, release]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job finished as expected
+        env:
+          RELEASE_ONLY: ${{ needs.scope.outputs.release_only }}
+          SCOPE: ${{ needs.scope.result }}
+          JEST: ${{ needs.jest.result }}
+          DB: ${{ needs.db.result }}
+          CHECKS: ${{ needs.checks.result }}
+          RELEASE: ${{ needs.release.result }}
+        run: |
+          suite=success release=skipped failed=0
+          if [ "$RELEASE_ONLY" = true ]; then suite=skipped release=success; fi
+          expect() {
+            echo "$1: $2"
+            if [ "$2" != "$3" ]; then echo "::error::$1 작업이 $2 로 끝났다(기대: $3)"; failed=1; fi
+          }
+          expect scope "$SCOPE" success
+          expect jest "$JEST" "$suite"
+          expect db "$DB" "$suite"
+          expect checks "$CHECKS" "$suite"
+          expect release "$RELEASE" "$release"
+          exit "$failed"
