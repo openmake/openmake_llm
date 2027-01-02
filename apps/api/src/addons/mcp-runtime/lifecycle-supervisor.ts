@@ -157,12 +157,13 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     async onUserLogout(userId: string): Promise<void> {
         logger.info(`onUserLogout u=${userId}: ${this.userPool.size()} 활성 풀`);
         const starting = [...this.inFlightSpawns.values()].filter((s) => s.userId === userId);
-        await Promise.all(starting.map((s) => this.stopSpawn(s)));
         const serverIds = new Set([...starting.map((s) => s.serverId), ...[...this.userPool.forUser(userId)].map(([id]) => id)]);
+        const closed = this.userPool.closeUser(userId); // 기다리기 전에 뺀다 — 그사이 새로 붙은 연결은 닫지 않는다
+        await Promise.all(starting.map((s) => this.stopSpawn(s)));
         for (const serverId of serverIds) {
             await this.repo.recordInstanceTransition(serverId, userId, 'stopped').catch(() => { /* noop */ });
         }
-        await this.userPool.closeUser(userId);
+        await closed;
     }
 
     async onChatStart(userId: string, chatId: string, opts?: { startServers?: boolean }): Promise<void> {
@@ -245,6 +246,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     }
 
     private async killPerChatServers(userId: string, skipIfInUse = false): Promise<void> {
+        const attached = new Map(this.userPool.forUser(userId)); // 목록을 읽는 사이 새로 붙은 연결은 닫지 않는다
         const servers = await this.repo.listUserServers(userId);
         if (skipIfInUse && this.isInUse(userId)) return;
         const targets = servers.filter(s =>
@@ -252,7 +254,8 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
             (s as ServerWithLifecycle).lifecycle === 'per_chat',
         );
         for (const s of targets) {
-            if (this.userPool.has(userId, s.id)) {
+            const client = attached.get(s.id);
+            if (client && this.userPool.get(userId, s.id) === client) {
                 await this.killUserServer(userId, s.id).catch(e => {
                     logger.warn(`per_chat kill 실패 s=${s.id}: ${e}`);
                 });
@@ -294,11 +297,14 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     }
 
     private async closeUserServer(userId: string, serverId: string): Promise<boolean> {
+        // 닫을 것은 기다리기 전에 정하고 풀에서 뺀다 — 기다리는 사이 새로 붙은 연결은 닫지 않는다
         const starting = this.inFlightSpawns.get(`${userId}:${serverId}`);
+        const attached = this.userPool.get(userId, serverId);
+        if (!starting && !attached) return false;
+        const closed = attached && this.userPool.remove(userId, serverId, attached);
         if (starting) await this.stopSpawn(starting);
-        if (!starting && !this.userPool.has(userId, serverId)) return false;
         await this.repo.recordInstanceTransition(serverId, userId, 'stopped').catch(() => { /* noop */ });
-        await this.userPool.remove(userId, serverId);
+        await closed;
         return true;
     }
 
@@ -403,7 +409,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         if (existing) {
             if (existing.getStatus().status === 'connected') return existing;
             logger.warn(`stale client evict u=${userId} s=${serverId} (status=${existing.getStatus().status}) → respawn`);
-            await this.userPool.remove(userId, serverId);
+            await this.userPool.remove(userId, serverId, existing);
         }
         const server = await this.repo.getServerById(serverId);
         if (!server) throw new Error(`server not found: ${serverId}`);
@@ -570,7 +576,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
                 logger.warn(`crash 감지 u=${userId} s=${serverId}: ${last}`);
                 this.repo.recordInstanceTransition(serverId, userId, 'crashed', undefined, last).catch(() => { /* noop */ });
             }
-            void this.userPool.remove(userId, serverId);
+            void this.userPool.remove(userId, serverId, client);
         };
         client.on?.('exit', onExit);
         client.on?.('error', (err: unknown) => onExit(undefined, null, String(err)));

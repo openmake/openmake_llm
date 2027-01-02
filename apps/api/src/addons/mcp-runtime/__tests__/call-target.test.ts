@@ -56,7 +56,7 @@ function addMine(serverId: string, name: string, over: { outside?: () => boolean
 /** 내 서버를 지운다 — 저장된 목록에서도 빠진다 */
 async function removeMine(serverId: string): Promise<void> {
     rows.splice(rows.findIndex((r) => r.id === serverId), 1);
-    await pool.remove('3', serverId);
+    await pool.remove('3', serverId, pool.get('3', serverId)!);
 }
 const addShared = (serverId: string, name: string, outside?: () => boolean): void => mockClient.getToolRouter()
     .registerExternalTools(serverId, name, [read], async () => { reached.push(serverId); return reply('ran'); }, undefined, outside);
@@ -140,7 +140,7 @@ describe('판정한 서버로만 간다', () => {
     it('같은 서버가 다시 이어진 것이면 부른다', async () => {
         addMine('mcp-a', 'files');
         const target = await targetOf('files::read');
-        await pool.remove('3', 'mcp-a');
+        await pool.remove('3', 'mcp-a', pool.get('3', 'mcp-a')!);
         ensureUserServers.mockImplementation(async () => addMine('mcp-a', 'files'));
         expect(textOf(await execute('files::read', target))).toBe('ran');
         expect(reached).toEqual(['mcp-a']);
@@ -169,7 +169,7 @@ describe('판정한 서버로만 간다', () => {
 
     it('경로 인자를 어느 서버 기준으로 볼지 정한 뒤 다른 서버로 바뀌면 부르지 않는다', async () => {
         const outside = (): boolean => true;
-        addMine('mcp-a', 'files', { outside: () => { void pool.remove('3', 'mcp-a'); addMine('mcp-b', 'files', { outside }); return true; } });
+        addMine('mcp-a', 'files', { outside: () => { void pool.remove('3', 'mcp-a', pool.get('3', 'mcp-a')!); addMine('mcp-b', 'files', { outside }); return true; } });
         const r = await execute('files::read', undefined, { path: 'a.txt' });
         expect(r.isError).toBe(true);
         expect(reached).toEqual([]);

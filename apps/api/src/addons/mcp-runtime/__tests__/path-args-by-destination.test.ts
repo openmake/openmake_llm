@@ -176,7 +176,7 @@ describe('경로 인자 — 갈 곳', () => {
             // mcp_call 은 서버 그룹을 먼저 찾는다 — 도구 이름만 아직 모르는 상태로 만든다
             addMine('files');
             const router = mockClient.getToolRouter();
-            jest.spyOn(router, 'knownToolNames').mockImplementation(async () => { await pool.remove('3', 'mcp-files'); return ['files::read']; });
+            jest.spyOn(router, 'knownToolNames').mockImplementation(async () => { await pool.remove('3', 'mcp-files', pool.get('3', 'mcp-files')!); return ['files::read']; });
             return VIA[2][1]('files', { path: 'a.txt' });
         }],
     ])('갈 곳을 보는 동안 다른 이름의 서버가 떠도 처음 본 이름만 부른다 — %s', async (_label, run) => {
