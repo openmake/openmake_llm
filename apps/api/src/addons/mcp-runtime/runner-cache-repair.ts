@@ -63,7 +63,7 @@ type RepairContainerConfig = Pick<SandboxConfig, 'image' | 'cacheVolume' | 'user
  * 쓴다 — 들어온 뒤에 경로가 바뀌어도 다른 곳을 지우지 않는다.
  */
 export const ENTER_NPX_DIR = 'cd -P -- "$1" && [ "$(pwd -P)" = "$1" ]';
-export const REMOVE_ENTRY_SCRIPT = `${ENTER_NPX_DIR} && rm -rf -- "./$2"`;
+export const REMOVE_ENTRY_SCRIPT = `${ENTER_NPX_DIR} && [ ! -L "./$2" ] && rm -rf -- "./$2"`;
 
 /** PURE: 그 서버의 캐시 볼륨 하나만 붙인 일회용 컨테이너에서 `script`(`$1` 은 `_npx`, `$2` 부터 `args`)를 돌리는 docker 인자. */
 export function runnerCacheContainerArgs(serverId: string, cfg: RepairContainerConfig, script: string, args: string[], labels: string[]): string[] {

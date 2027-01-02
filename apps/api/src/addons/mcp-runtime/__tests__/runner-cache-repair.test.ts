@@ -8,7 +8,7 @@ import os from 'os';
 import path from 'path';
 import { defaultDockerExec, REMOVE_ENTRY_SCRIPT, removeContainers, repairBrokenRunnerCache, runInRunnerCache, runnerCacheContainerArgs } from '../runner-cache-repair';
 import { withStderrCause } from '../connect-error';
-import { buildDockerArgs, MCP_SANDBOX_INSTALLING_LABEL as INSTALLING, sandboxStartLabel, type SandboxConfig } from '../sandbox-docker';
+import { buildDockerArgs, sandboxStartLabel, type SandboxConfig } from '../sandbox-docker';
 import { MCP_RUNNER_CACHE_REPAIR } from '../../../config/mcp-runner-cache';
 
 const cfg: SandboxConfig = {
@@ -50,6 +50,11 @@ describe('runnerCacheContainerArgs — 고정 조립', () => {
             const remove = (dir: string): unknown => execFileSync('sh', ['-c', REMOVE_ENTRY_SCRIPT, 'sh', path.join(root, dir), 'abc'], { stdio: 'ignore' });
             for (const dir of ['link', 'link/_npx', 'none']) expect(() => remove(dir)).toThrow();
             expect(fs.existsSync(path.join(root, 'outside/abc')) && fs.existsSync(path.join(root, 'outside/_npx/abc'))).toBe(true);
+            // 그 폴더 자체가 링크여도 지우지 않는다
+            fs.mkdirSync(path.join(root, 'two'));
+            fs.symlinkSync(path.join(root, 'outside/abc'), path.join(root, 'two/abc'));
+            expect(() => remove('two')).toThrow();
+            expect([fs.readdirSync(path.join(root, 'two')), fs.existsSync(path.join(root, 'outside/abc'))]).toEqual([['abc'], true]);
             remove('_npx');
             expect(fs.readdirSync(path.join(root, '_npx'))).toEqual(['def']);
         } finally {
@@ -198,27 +203,24 @@ describe('removeContainers', () => {
         expect([found('mine'), found('other')]).toEqual([true, false]);
     });
 
-    const LIST = ['ps', '-aq', '--filter', 'label=openmake.installing=true', '--filter', 'label=openmake.pid=4321'];
+    const MINE = sandboxStartLabel('mine');
+    const LIST = ['ps', '-aq', '--filter', `label=${MINE}`, '--filter', 'label=openmake.pid=4321'];
 
-    it('이 프로세스가 설치하려고 띄운 컨테이너만 찾아 없애고, 없어진 것을 확인한다', async () => {
+    it('찾은 것을 없애고, 없어진 것을 확인한다', async () => {
         const dockerExec = jest.fn().mockResolvedValueOnce('aa\nbb\n').mockResolvedValueOnce('').mockResolvedValueOnce('\n');
-        await removeContainers(INSTALLING, { config, dockerExec });
+        await removeContainers(MINE, { config, dockerExec });
         expect(dockerExec.mock.calls.map((c) => c[1])).toEqual([LIST, ['rm', '-f', 'aa', 'bb'], LIST]);
-        // 설치할 때만 붙는 라벨이다 — 평소 컨테이너는 걸리지 않는다
-        const labels = (installing?: boolean) => valuesOf(buildDockerArgs({ command: 'npx', args: ['-y', 'a'], serverId: 's', network: 'none', installing }, cfg), '--label');
-        for (const l of LIST.filter((a) => a.startsWith('label='))) expect(labels(true)).toContain(l.replace(/^label=/, ''));
-        expect(labels().join()).not.toContain('installing');
     });
 
     it('이미 사라지는 중이라 지우기가 실패해도 없어졌으면 된다', async () => {
         const dockerExec = jest.fn().mockResolvedValueOnce('aa\n').mockRejectedValueOnce(new Error('removal already in progress')).mockResolvedValueOnce('');
-        await expect(removeContainers(INSTALLING, { config, dockerExec })).resolves.toBeUndefined();
+        await expect(removeContainers(MINE, { config, dockerExec })).resolves.toBeUndefined();
     });
 
     it('끝내 남아 있거나 확인하지 못하면 던진다 — 다음 설치와 겹치지 않게', async () => {
         const sleep = jest.fn().mockResolvedValue(undefined);
         const stuck = jest.fn(async (_d: string, args: string[]) => (args[0] === 'ps' ? 'aa\n' : ''));
-        await expect(removeContainers(INSTALLING, { config, dockerExec: stuck, sleep })).rejects.toThrow(/aa/);
-        await expect(removeContainers(INSTALLING, { config, dockerExec: jest.fn().mockRejectedValue(new Error('no daemon')), sleep })).rejects.toThrow('no daemon');
+        await expect(removeContainers(MINE, { config, dockerExec: stuck, sleep })).rejects.toThrow(/aa/);
+        await expect(removeContainers(MINE, { config, dockerExec: jest.fn().mockRejectedValue(new Error('no daemon')), sleep })).rejects.toThrow('no daemon');
     });
 });

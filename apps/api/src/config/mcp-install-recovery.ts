@@ -15,4 +15,7 @@ export const MCP_INSTALL_RECOVERY = {
     /** 컨테이너를 없애 보는 횟수와 사이 간격 */
     REMOVE_ATTEMPTS: 3,
     REMOVE_RETRY_MS: 1000,
+    /** 없애지 못한 설치 컨테이너를 다시 없애 보는 횟수와 사이 간격 — 다 써도 그 서버의 다음 시작과 앱 종료 때 다시 해 본다 */
+    LEFTOVER_RETRIES: 10,
+    LEFTOVER_RETRY_MS: parseInt(process.env.MCP_INSTALL_LEFTOVER_RETRY_MS || '', 10) || 60000,
 } as const;

@@ -9,6 +9,8 @@ jest.mock('../../../utils/logger', () => ({
 import { MCPLifecycleSupervisor, type ServerSpawnConfig } from '../lifecycle-supervisor';
 import { UserMCPPool } from '../user-pool';
 import { parseConnectError, withStderrCause } from '../connect-error';
+import { MCP_INSTALL_LEFTOVER_MESSAGE } from '../install-recovery';
+import { MCP_INSTALL_RECOVERY } from '../../../config/mcp-install-recovery';
 import { MCP_RUNNER_CACHE_REPAIRED_NOTE, type FailedStart, type RunnerCacheRepairOutcome } from '../runner-cache-repair';
 import { beginMcpShutdown, resetMcpShutdownForTest } from '../shutdown-state';
 
@@ -30,7 +32,7 @@ type Plan = Record<string, Array<(() => unknown) | 'ok' | 'hang'>>;
 function setup(plan: Plan, over: { row?: Record<string, unknown>; repaired?: boolean; remove?: (name: string) => Promise<void> } = {}) {
     const log: string[] = [];
     /** 시작의 라벨 → 서버 이름 */
-    const starts = new Map<string, string>([['openmake.installing=true', '설치']]);
+    const starts = new Map<string, string>();
     const repo = {
         listUserServers: jest.fn().mockResolvedValue([]),
         getServerById: jest.fn().mockImplementation(async (id: string) => row(id, over.row)),
@@ -71,7 +73,7 @@ function setup(plan: Plan, over: { row?: Record<string, unknown>; repaired?: boo
 
 const until = async (ready: () => boolean): Promise<void> => { while (!ready()) await new Promise((r) => setTimeout(r, 2)); };
 const spawn = (t: ReturnType<typeof setup>, id = 'a'): Promise<unknown> => t.sv.spawnUserServer('u-1', id).catch((e: Error) => e.message);
-const INSTALL = ['띄움 a', '닫음 a', '치움 a', '없앰 설치', '띄움 a(설치)'];
+const INSTALL = ['띄움 a', '닫음 a', '치움 a', '띄움 a(설치)'];
 
 describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', () => {
     it('상한을 올려 설치를 마치고 닫은 뒤, 그 컨테이너가 없어진 것을 확인하고 원래 상한으로 띄운다 — 크래시로 남기지 않는다', async () => {
@@ -84,7 +86,7 @@ describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', 
         // 띄울 때마다 다른 ID 고, 실패한 시작과 설치를 저마다의 ID 로 찾는다
         expect(new Set(started.map((c) => c.startId)).size).toBe(3);
         expect(t.repairRunnerCache.mock.calls[0][2].startId).toBe(started[0].startId);
-        expect(t.removeContainers.mock.calls.map(([l]) => l)).toEqual(['openmake.installing=true', `openmake.startId=${started[1].startId}`]);
+        expect(t.removeContainers.mock.calls.map(([l]) => l)).toEqual([`openmake.startId=${started[1].startId}`]);
         expect(t.userPool.has('u-1', 'a')).toBe(true);
     });
 
@@ -124,13 +126,94 @@ describe('MCPLifecycleSupervisor — 깨진 캐시를 치운 뒤의 재설치', 
         expect(same.log).toEqual(plain);
     });
 
-    it('앞 설치의 컨테이너를 없애지 못하면 설치하지 않고, 이번 설치의 것을 없애지 못하면 다시 띄우지 않는다', async () => {
-        for (const [stuck, launched] of [['설치', 1], ['a(설치)', 2]] as const) {
-            const t = setup({ a: [broken, 'ok', 'ok'] }, { remove: async (name) => { if (name === stuck) throw new Error('남음'); } });
+    describe('설치하며 띄운 컨테이너를 없애지 못하면', () => {
+        /** `down` 인 동안 없애기가 실패한다 — docker 가 잠깐 답하지 않는 것 */
+        const stuck = (plan: Plan) => {
+            const docker = { down: true };
+            const t = setup(plan, { remove: async () => { if (docker.down) throw new Error('남음'); } });
+            return { ...t, docker, started: () => t.clientFactory.mock.calls.length, removed: () => t.removeContainers.mock.calls.map(([l]) => l), installId: () => `openmake.startId=${t.clientFactory.mock.calls[1][0].startId}` };
+        };
+        const retryMs = MCP_INSTALL_RECOVERY.LEFTOVER_RETRY_MS;
+        const setRetry = (ms: number): void => { (MCP_INSTALL_RECOVERY as { LEFTOVER_RETRY_MS: number }).LEFTOVER_RETRY_MS = ms; };
+        afterEach(() => setRetry(retryMs));
+
+        it.each([
+            ['설치를 마쳤고 캐시가 정상이면', 'ok', ['ok'], 3],
+            ['설치가 실패했고 캐시가 여전히 깨졌으면', closed, [broken, 'ok', 'ok'], 5],
+        ] as Array<[string, Plan['a'][number], Plan['a'], number]>)('%s: 다음 시작은 그 컨테이너가 없어진 것을 확인하기 전에 아무것도 띄우지 않는다', async (_name, install, next, launched) => {
+            const t = stuck({ a: [broken, install, ...next] });
             await expect(t.sv.spawnUserServer('u-1', 'a')).rejects.toThrow();
-            expect(t.clientFactory).toHaveBeenCalledTimes(launched);
-            expect(t.rows().map(([x]) => x)).toEqual(['starting', 'starting', 'crashed']);
-        }
+            expect(t.started()).toBe(2);
+            await expect(t.sv.spawnUserServer('u-1', 'a')).rejects.toThrow(MCP_INSTALL_LEFTOVER_MESSAGE);
+            expect(t.started()).toBe(2);
+            expect(t.rows().filter(([x]) => x === 'crashed')).toHaveLength(2);
+            expect(new Set(t.removed())).toEqual(new Set([t.installId()]));
+            t.docker.down = false;
+            await expect(t.sv.spawnUserServer('u-1', 'a')).resolves.toBeDefined();
+            expect(t.started()).toBe(launched);
+            // 없어진 것을 확인하면 잊는다 — 그 뒤로는 다시 찾지 않는다
+            const asked = t.removed().filter((l) => l === t.installId()).length;
+            await t.sv.killUserServer('u-1', 'a');
+            await t.sv.spawnUserServer('u-1', 'a');
+            expect(t.removed().filter((l) => l === t.installId())).toHaveLength(asked);
+        });
+
+        it('다른 서버는 그대로 띄우되, 설치는 남은 것이 없어진 뒤에만 한다', async () => {
+            const t = stuck({ a: [broken, 'ok'], b: ['ok'], c: [broken, 'ok', 'ok'] });
+            await spawn(t);
+            await expect(t.sv.spawnUserServer('u-1', 'b')).resolves.toBeDefined();
+            expect(t.removed()).toHaveLength(1);
+            await expect(spawn(t, 'c')).resolves.toMatch(MCP_INSTALL_LEFTOVER_MESSAGE);
+            expect(t.log).not.toContain('띄움 c(설치)');
+            t.docker.down = false;
+            t.clientFactory.mockClear();
+            await spawn(t, 'c');
+            expect([t.userPool.has('u-1', 'b'), t.userPool.has('u-1', 'c')]).toEqual([true, true]);
+        });
+
+        it('다음 시작이 없어도 정해진 횟수만큼 다시 없애 본다 — 없어지면 그친다', async () => {
+            setRetry(5);
+            const t = stuck({ a: [broken, 'ok'] });
+            await spawn(t);
+            await until(() => t.removed().length >= 3);
+            t.docker.down = false;
+            const before = t.removed().length;
+            await until(() => t.removed().length > before);
+            await new Promise((r) => setTimeout(r, 40));
+            expect(t.removed()).toHaveLength(before + 1);
+            const never = stuck({ a: [broken, 'ok'] });
+            await spawn(never);
+            await until(() => never.removed().length > MCP_INSTALL_RECOVERY.LEFTOVER_RETRIES);
+            await new Promise((r) => setTimeout(r, 40));
+            expect(never.removed()).toHaveLength(MCP_INSTALL_RECOVERY.LEFTOVER_RETRIES + 1);
+            // 횟수를 다 써도 잊지 않는다
+            await expect(spawn(never)).resolves.toMatch(MCP_INSTALL_LEFTOVER_MESSAGE);
+        });
+
+        it('앱이 종료할 때 한 번 더 없애고, 그 뒤로는 다시 해 보지 않는다', async () => {
+            setRetry(5);
+            const t = stuck({ a: [broken, 'ok'] });
+            await spawn(t);
+            const before = t.removed().length;
+            await t.sv.shutdownAll();
+            expect(t.removed().length).toBeGreaterThan(before);
+            const after = t.removed().length;
+            await new Promise((r) => setTimeout(r, 40));
+            expect(t.removed()).toHaveLength(after);
+        });
+    });
+
+    it('돌고 있는 설치는 같은 서버를 띄우는 다른 시작이 건드리지 않는다', async () => {
+        const owner = { user_id: 'u-1' };
+        const t = setup({ a: [broken, 'hang', 'ok'] }, { row: owner });
+        const first = spawn(t);
+        await until(() => t.log.includes('띄움 a(설치)'));
+        owner.user_id = 'u-2';
+        await t.sv.spawnUserServer('u-2', 'a');
+        expect(t.removeContainers).not.toHaveBeenCalled();
+        await new Promise((r) => setTimeout(r, 10));
+        await t.sv.killUserServer('u-1', 'a');
+        await first;
     });
 
     it('여러 서버가 함께 해도 설치는 하나씩 한다 — 앞 설치가 실패해도 다음은 한다', async () => {

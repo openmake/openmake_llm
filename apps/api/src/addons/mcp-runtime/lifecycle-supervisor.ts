@@ -355,7 +355,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         // 풀만 닫으면 instance 행이 running 인 채로 남아 이력이 거짓이 된다 —
         // 다음 부팅의 closeOrphanInstances 가 보완하지만, graceful 종료에선 여기서 마감한다.
         await this.repo.closeOrphanInstances().catch(() => { /* 이력 실패는 종료를 막지 않는다 */ });
-        await this.userPool.closeAll();
+        await Promise.all([this.userPool.closeAll(), this.installs.close()]);
     }
 
     /**
@@ -445,6 +445,14 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         // 프로세스가 죽으면 처음의 starting 행만 남고 부팅 고아 정리가 stopped('process restart')로 마감한다(실패는 warn 로그에 남는다).
         for (let repaired = false; ; repaired = true) {
             if (stopping()) throw stopped();
+            // 앞서 설치하며 띄운 컨테이너가 남아 있으면 같은 캐시를 함께 쓴다 — 없어진 것을 확인할 때까지 띄우지 않는다
+            const leftover = await this.installs.removeLeftovers(serverId).then(() => null, (reason: unknown) => ({ reason }));
+            if (stopping()) throw stopped();
+            if (leftover) {
+                const { failure, classified } = this.describeFailure(leftover.reason, config);
+                await this.recordCrash(config, classified);
+                throw failure;
+            }
             const started = { ...config, startId: randomUUID() };
             const client = this.clientFactory(started);
             run.client = client;
@@ -476,9 +484,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
                 }
                 // 고치는 사이에 멈췄을 수 있다 — 그것도 크래시가 아니다
                 if (stopping()) throw stopped();
-                await this.repo
-                    .recordInstanceTransition(serverId, userId, 'crashed', undefined, serializeConnectError(classified))
-                    .catch(() => { /* 기록 실패가 원인 전파를 막지 않게 한다 */ });
+                await this.recordCrash(config, classified);
                 const code = (cause as { code?: string }).code;
                 if (code === MCP_SANDBOX_REQUIRED_CODE || code === MCP_SANDBOX_EGRESS_REQUIRED_CODE) {
                     const reason = code === MCP_SANDBOX_REQUIRED_CODE ? 'sandbox_required' : 'egress_proxy_required';
@@ -499,6 +505,12 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
             logger.info(`spawn 완료 u=${userId} s=${serverId} pid=${pid ?? 'n/a'}`);
             return client;
         }
+    }
+
+    private async recordCrash(config: ServerSpawnConfig, classified: ReturnType<typeof classifyConnectError>): Promise<void> {
+        await this.repo
+            .recordInstanceTransition(config.id, config.user_id, 'crashed', undefined, serializeConnectError(classified))
+            .catch(() => { /* 기록 실패가 원인 전파를 막지 않게 한다 */ });
     }
 
     private describeFailure(cause: unknown, config: ServerSpawnConfig): { failure: unknown; classified: ReturnType<typeof classifyConnectError> } {

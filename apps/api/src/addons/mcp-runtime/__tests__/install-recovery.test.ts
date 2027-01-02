@@ -10,6 +10,8 @@ const cfg: SandboxConfig = {
     cpus: '1.0', user: '1000:1000', readonly: true, ownerPid: 4321, userEgress: true,
 };
 
+const valuesOf = (args: string[], flag: string): string[] => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []));
+
 describe('raisesInstallMemory', () => {
     const raises = (memory: string, command: string | null = 'npx', over: Partial<SandboxConfig> = {}): boolean =>
         raisesInstallMemory({ command, args: ['-y', 'agentdb@3.10.1'] }, { ...cfg, memory, ...over });
@@ -47,13 +49,11 @@ describe('설치를 마칠 때의 메모리 상한', () => {
         }
     });
 
-    it('설치용은 메모리 상한과 라벨만 다르다 — 네트워크·권한·사용자·볼륨·환경은 평소와 같다', () => {
+    it('설치용은 메모리 상한만 다르다 — 네트워크·권한·사용자·볼륨·환경은 평소와 같다', () => {
         const input = { command: 'npx', args: ['-y', 'ruflo'], env: { A: 'b' }, serverId: 's', network: 'none' as const, startId: 'x' };
         const plain = buildDockerArgs(input, cfg);
         const installing = buildDockerArgs({ ...input, installing: true }, cfg);
-        const label = installing.indexOf('openmake.installing=true');
-        expect(installing[label - 1]).toBe('--label');
-        installing.splice(label - 1, 2);
+        expect(valuesOf(installing, '--label')).toContain('openmake.startId=x');
         expect(installing.map((a) => (a === '2g' ? '512m' : a))).toEqual(plain);
     });
 

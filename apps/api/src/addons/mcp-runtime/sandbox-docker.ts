@@ -109,8 +109,6 @@ export interface SandboxConfig {
 /** MCP 샌드박스 컨테이너 식별 라벨 — ⚠️ task-sandbox(영속)·artifact-exec 와 절대 겹치면 안 됨 */
 export const MCP_SANDBOX_ROLE_LABEL = 'openmake.role=mcp-sandbox';
 export const MCP_SANDBOX_PID_LABEL_KEY = 'openmake.pid';
-/** 설치를 마치려고 상한을 올려 띄운 컨테이너 — 끝났는지 확인하고 없앨 때 찾는다(install-recovery) */
-export const MCP_SANDBOX_INSTALLING_LABEL = 'openmake.installing=true';
 
 // docker 경로 해석은 Base 유틸(utils/docker-path)로 옮겼다 — 아티팩트 실행·보고서 내보내기도 같은 것을 쓴다 (2026-09-19).
 import { resolveDocker } from '../../utils/docker-path';
@@ -302,7 +300,6 @@ export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string
     a.push('--label', `${MCP_SANDBOX_PID_LABEL_KEY}=${cfg.ownerPid}`);
     a.push('--label', `openmake.serverId=${sanitizeId(input.serverId)}`);
     if (input.startId) a.push('--label', sandboxStartLabel(input.startId));
-    if (input.installing) a.push('--label', MCP_SANDBOX_INSTALLING_LABEL);
     if (cfg.readonly) a.push('--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw');
     a.push('-v', `${cacheVol}:/home/node/.cache`);
     // 동봉 파일 — 읽기 전용 bind. `--mount` 는 원본이 없으면 만들지 않고 실패한다(-v 와 달리)
