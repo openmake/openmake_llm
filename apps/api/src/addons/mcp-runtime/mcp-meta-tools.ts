@@ -64,8 +64,10 @@ async function toolListing(displayName: string, tools: readonly ListedTool[], ar
     const prefix = `${displayName}${MCP_NAMESPACE_SEPARATOR}`;
     const asked = read(args.tool);
     if (!asked) return text(formatToolListing(displayName, tools, read(args.query)));
-    const name = asked.startsWith(prefix) ? asked.slice(prefix.length) : asked;
-    const found = tools.find((t) => t.tool === name);
+    // 원래 이름에 `서버::` 가 든 도구가 있으면 그것이 먼저다 — mcp_call 이 부르는 도구와 같아야 한다. 없을 때만 붙여 적은 서버 이름을 뗀다.
+    const named = (n: string): ListedTool | undefined => tools.find((t) => t.tool === n);
+    const name = !named(asked) && asked.startsWith(prefix) ? asked.slice(prefix.length) : asked;
+    const found = named(name);
     if (found) return text(formatToolDetail(displayName, found));
     const { serverToolNotFoundMessage } = await import('../../runtime-ports/tool-runtime');
     return failed(serverToolNotFoundMessage(displayName, name, tools.map((t) => t.tool), TOOL_NAME_SUGGEST.maxServerToolsListed));
@@ -76,12 +78,13 @@ async function toolListing(displayName: string, tools: readonly ListedTool[], ar
  * 부르기 전에 막지는 않는다(스키마보다 너그럽게 받는 서버가 있다). 정책 거절(denial)과 연결 끊김·시간 초과처럼 원인이 따로 있는 실패는
  * 인자 탓이 아니므로 그대로 둔다 — 안내를 붙이면 실패 분류까지 invalid_args 로 바뀐다.
  */
-async function withMissingArgs(result: MCPToolResult, t: ListedTool | undefined, args: Record<string, unknown>): Promise<MCPToolResult> {
-    if (!t || result.isError !== true || result.denial) return result;
+async function withMissingArgs(result: MCPToolResult, called: () => Promise<ListedTool | undefined>, args: Record<string, unknown>): Promise<MCPToolResult> {
+    if (result.isError !== true || result.denial) return result;
     const { classifyToolError } = await import('../../runtime-ports/tool-runtime');
     const reason = result.content.map((c) => ('text' in c && typeof c.text === 'string' ? c.text : '')).join('\n');
     if (!MCP_TOOL_LISTING.ARG_HINT_CATEGORIES.includes(classifyToolError(reason).category)) return result;
-    const hint = missingArgsHint(t, args);
+    const t = await called();
+    const hint = t && missingArgsHint(t, args);
     return hint ? { ...result, content: [...result.content, { type: 'text', text: hint }] } : result;
 }
 
@@ -237,7 +240,7 @@ const mcpCallTool: MCPToolDefinition = {
         // 경로 인자를 그대로 넘길지와 부르기 직전의 서버 확인은 직접 호출과 같은 규칙이다(ToolRouter.boundCall).
         const { exec, pathArgsAsIs } = router.boundCall(target, toolArgs, context, opts);
         const result = await executeToolSecurely(exec, target, toolArgs, context, { deepArgScan: true, pathArgsAsIs });
-        return withMissingArgs(result, await calledTool(router, userId, target), toolArgs);
+        return withMissingArgs(result, () => calledTool(router, userId, target), toolArgs);
     },
 };
 

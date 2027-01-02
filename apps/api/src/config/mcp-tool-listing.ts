@@ -2,8 +2,7 @@
  * MCP 도구 목록(mcp_list_tools)의 이름 붙은 값 — 목록 글이 도구 결과 상한 안에 온전히 들어가게 한다 (L2 config, 2027-01-02).
  *
  * 도구 결과는 MAX_TOOL_RESULT_CHARS 에서 뒤가 잘린다. 목록을 전체 스키마로만 돌려주면 도구가 많은 서버는 앞의 몇 개만 남는다 —
- * 운영 2027-01-02: desktop-commander 목록 56,927자 중 8,000자만 전달돼 뒤쪽의 `start_process` 와 필수 인자 `timeout_ms` 가
- * 보이지 않았고, 모델은 없는 도구를 부르거나 필수 인자를 빠뜨렸다(목록 조회 308회 중 135회 절단).
+ * desktop-commander 는 뒤쪽의 `start_process` 와 필수 인자 `timeout_ms` 가 보이지 않아, 모델이 없는 도구를 부르거나 필수 인자를 빠뜨렸다.
  *
  * @module config/mcp-tool-listing
  */

@@ -1,8 +1,7 @@
 /**
  * mcp_list_tools — 도구가 많은 서버도 모든 도구와 필수 인자가 도구 결과 상한 안에서 보인다(2027-01-02).
  *
- * 운영(v1.242.2, 채팅): desktop-commander 목록 56,927자 중 앞 8,000자만 모델에 닿아 `start_process` 와 필수 인자 `timeout_ms` 가
- * 보이지 않았다. 모델은 필수 인자를 빠뜨리거나(invalid_args) 없는 도구 `execute_command` 를 불렀다.
+ * desktop-commander 는 목록의 앞 8,000자만 모델에 닿아 `start_process` 와 필수 인자 `timeout_ms` 가 보이지 않았다. 모델은 필수 인자를 빠뜨리거나(invalid_args) 없는 도구 `execute_command` 를 불렀다.
  */
 jest.mock('../../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: jest.fn().mockResolvedValue(undefined) }) }));
 
@@ -65,6 +64,18 @@ describe('mcp_list_tools — 상한 안에서 모든 도구가 보인다', () =>
         const out = seen(await handler('mcp_list_tools')({ server: 'small' }, ctx));
         expect(out).toContain('"tool": "echo"');
         expect(out).toContain('"required"');
+    });
+
+    it('원래 이름에 서버 이름이 든 도구가 있으면 상세 조회와 호출이 같은 도구를 가리킨다', async () => {
+        const call = connect('srv', [mk('x', 'plain', { a: str }), mk('srv::x', 'named', { b: str }), mk('y', 'only', { c: str })]);
+        const detail = async (tool: string): Promise<string> => textOf(await handler('mcp_list_tools')({ server: 'srv', tool }, ctx));
+        expect(await detail('srv::x')).toContain('"tool": "srv::x"');
+        expect(await detail('x')).toContain('"tool": "x"');
+        expect(await detail('srv::y')).toContain('"tool": "y"');
+        for (const tool of ['srv::x', 'x']) {
+            await handler('mcp_call')({ server: 'srv', tool, args: {} }, ctx);
+            expect(call.mock.lastCall?.[0]).toBe(tool);
+        }
     });
 
     it('tool 로 한 도구의 전체 스키마를 돌려준다 — 서버 이름을 붙여 적어도 된다', async () => {
