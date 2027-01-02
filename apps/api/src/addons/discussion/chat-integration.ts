@@ -54,8 +54,11 @@ async function runStartDiscussion(params: {
     if (!topic) return 'Error: topic 이 필요합니다.';
 
     const client = createClient({ model: getModelForRole('chat') });
+    // 시간 상한에 걸려도 사용자가 멈춘 것과 같게 모델 요청까지 끊는다 — 돌려준 뒤에 토론이 이어지지 않게
+    const limit = new AbortController();
+    const signal = params.signal ? AbortSignal.any([params.signal, limit.signal]) : limit.signal;
     const generateResponse = async (systemPrompt: string, userMessage: string): Promise<string> => {
-        if (params.signal?.aborted) throw new Error('aborted');
+        signal.throwIfAborted();
         let response = '';
         const chatMessages: ChatMessage[] = [
             { role: 'system', content: systemPrompt },
@@ -63,8 +66,10 @@ async function runStartDiscussion(params: {
         ];
         await client.chat(chatMessages, { num_predict: MODEL_CONTEXT_DEFAULTS.DEFAULT_NUM_PREDICT }, (token, thinking) => {
             if (!thinking) response += token;
-            if (params.signal?.aborted) throw new Error('aborted');
-        });
+            signal.throwIfAborted();
+        }, { stall: {}, signal });
+        // 중지로 끊긴 호출은 오류 없이 끝날 수 있다 — 쓰다 만 발언을 의견으로 쓰지 않는다
+        signal.throwIfAborted();
         return response;
     };
 
@@ -74,6 +79,7 @@ async function runStartDiscussion(params: {
         enableCrossReview: false,
         enableFactCheck: INLINE_DISCUSSION.EVIDENCE,
         enableDeepThinking: false,
+        signal,
         ...(params.userLanguage ? { userLanguage: params.userLanguage } : {}),
     });
 
@@ -90,13 +96,17 @@ async function runStartDiscussion(params: {
     }
 
     const started = Date.now();
+    let timer: NodeJS.Timeout | undefined;
     try {
         const result = await Promise.race([
             engine.startDiscussion(topic, webSearchFn),
-            new Promise<never>((_, rej) => setTimeout(
-                () => rej(new Error(`토론 시간 상한(${INLINE_DISCUSSION.TIMEOUT_MS}ms) 초과`)),
-                INLINE_DISCUSSION.TIMEOUT_MS,
-            )),
+            new Promise<never>((_, rej) => {
+                timer = setTimeout(() => {
+                    const overdue = new Error(`토론 시간 상한(${INLINE_DISCUSSION.TIMEOUT_MS}ms) 초과`);
+                    limit.abort(overdue);
+                    rej(overdue);
+                }, INLINE_DISCUSSION.TIMEOUT_MS);
+            }),
         ]);
         logger.info(`[start_discussion] 완료 ${Date.now() - started}ms, 참여 ${result.participants.length}명`);
         // 출처는 마커로 감싸 전달한다 — 모델이 도구 결과를 요약하며 버리므로,
@@ -117,6 +127,8 @@ async function runStartDiscussion(params: {
         const msg = err instanceof Error ? err.message : String(err);
         logger.warn(`[start_discussion] 실패: ${msg}`);
         return `Error: 토론 실행 실패 — ${msg}. 지금까지의 지식으로 직접 답변하세요.`;
+    } finally {
+        clearTimeout(timer);
     }
 }
 
