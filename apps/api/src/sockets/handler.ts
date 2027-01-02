@@ -496,7 +496,10 @@ export class WebSocketHandler {
         const extWs = ws as ExtendedWebSocket;
 
         if (this.isTokenExpired(extWs)) {
-            ws.send(connectionErrorFrame(extWs._noticeLanguage, 'tokenExpired'));
+            // 답을 만드는 중이면 안내 없이 닫는다 — 오류 안내는 화면에서 그 답의 실패로 읽힌다. 화면은 끊긴 것으로 보고 새 토큰으로 다시 붙어 이어받는다.
+            const streaming = getInFlightStreamRegistry().detach(extWs);
+            log.info(`[WS] 인증 토큰 만료 → 연결 종료: userId=${extWs._authenticatedUserId || 'anonymous'} 생성 중=${streaming}`);
+            if (!streaming) ws.send(connectionErrorFrame(extWs._noticeLanguage, 'tokenExpired'));
             this.unregisterConnection(ws);
             ws.close(1008, 'token_expired');
             return false;

@@ -169,6 +169,25 @@ test('표식이 있으면 그 대화를 열고, 소켓이 열릴 때 resume{stre
   }
 });
 
+test('만드는 중에 소켓이 안내 없이 닫히면(접속 토큰 만료) 실패로 보이지 않고, 새 소켓이 이어받기를 보낸다', async () => {
+  const v = await mountSocket({});
+  try {
+    const first = v.ws();
+    await act(async () => { first.open(); });
+    useAppStore.setState({ chatHistory: [{ role: 'user', content: '질문' }] as never });
+    await act(async () => { useAppStore.getState().setStreaming(true); });
+    await v.serverSays({ type: 'token', token: '앞부분', streamId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', seq: 1 });
+    await act(async () => { first.close(); });
+    for (let i = 0; i < 40 && v.ws() === first; i++) await v.settle(50);
+    await act(async () => { v.ws().open(); });
+    assert.deepEqual(v.ws().resumes().map((m) => m.streamId), ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
+    assert.deepEqual(useAppStore.getState().chatHistory.map((m) => m.role), ['user', 'assistant']);
+    await v.serverSays({ type: 'stream_resume', content: '앞부분과 뒷부분', thinking: '', streamId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', seq: 2 });
+    assert.equal(useAppStore.getState().isGenerating, true);
+    assert.equal(useAppStore.getState().chatHistory.at(-1)?.content, '앞부분과 뒷부분');
+  } finally { await v.cleanup(); }
+});
+
 test('소켓이 먼저 열려 있으면 대화를 연 뒤 바로 resume 을 보낸다', async () => {
   let release!: () => void;
   const hold = new Promise<void>((r) => { release = r; });

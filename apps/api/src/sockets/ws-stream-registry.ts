@@ -37,6 +37,9 @@ const SNAPSHOT_EVENT_TYPES = new Set(['token', 'thinking']);
 /** 스트림 종료 이벤트 — 이 뒤로는 새 이벤트가 오지 않는다. */
 const TERMINAL_EVENT_TYPES = new Set(['done', 'error', 'aborted']);
 
+/** stopAll 이 끝났는지 다시 보는 간격 */
+const STOP_POLL_MS = 20;
+
 interface RingEvent {
     seq: number;
     /** 직렬화된 이벤트(streamId·seq 포함) */
@@ -314,6 +317,19 @@ export class InFlightStreamRegistry {
             return;
         }
         this.scheduleRetention(entry);
+    }
+
+    /**
+     * 서버가 꺼진다 — 만들던 답을 모두 멈추고, 받은 데까지 저장을 마칠 때까지(핸들러가 close 를 부를 때까지) 최대 waitMs 기다린다.
+     * @returns 멈춘 답의 수
+     */
+    async stopAll(waitMs: number): Promise<number> {
+        const running = [...this.entries.values()].filter((e) => !e.finished);
+        for (const entry of running) entry.abortController.abort();
+        const until = Date.now() + waitMs;
+        while (running.some((e) => !e.finished) && Date.now() < until) await new Promise((r) => { setTimeout(r, STOP_POLL_MS); });
+        if (running.length > 0) log.info(`[WsStream] 서버 종료 → 생성 중단: ${running.length}개, 저장을 기다리지 못한 것 ${running.filter((e) => !e.finished).length}개`);
+        return running.length;
     }
 
     private scheduleRetention(entry: StreamEntry): void {

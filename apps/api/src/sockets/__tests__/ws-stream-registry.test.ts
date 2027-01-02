@@ -527,6 +527,37 @@ describe('InFlightStreamRegistry — 클라이언트 streamId · exact 이어받
  * 송신 백프레셔 — 느린 클라이언트 하나의 송신 버퍼(ws.bufferedAmount)가 서버 메모리를 계속 차지하지 않게 한다.
  * 임계를 넘으면 그 소켓을 끊고(terminate) 스트림은 detach — 생성은 유예 동안 이어지고 재연결 시 스냅샷으로 잇는다.
  */
+describe('InFlightStreamRegistry — 서버 종료(stopAll)', () => {
+    it('만들던 답을 붙은 것도 떨어진 것도 모두 멈추고, 저장을 마칠 때까지 기다린다', async () => {
+        const reg = new InFlightStreamRegistry(60_000, 60_000);
+        const [a, b] = [new AbortController(), new AbortController()];
+        const wsB = fakeWs('u2');
+        const first = reg.open('u:u1', fakeWs('u1'), a);
+        const second = reg.open('u:u2', wsB, b);
+        reg.detach(wsB);
+        let saved = 0;
+        for (const [entry, c] of [[first, a], [second, b]] as const) {
+            c.signal.addEventListener('abort', () => { setTimeout(() => { saved += 1; reg.close(entry); }, 60); });
+        }
+        expect(await reg.stopAll(2000)).toBe(2);
+        expect([a.signal.aborted, b.signal.aborted, saved]).toEqual([true, true, 2]);
+    });
+
+    it('끝나지 않는 저장을 끝없이 기다리지 않고, 이미 끝난 답은 건드리지 않는다', async () => {
+        const reg = new InFlightStreamRegistry(60_000, 60_000);
+        const [stuck, done] = [new AbortController(), new AbortController()];
+        const wsDone = fakeWs('u2');
+        reg.open('u:u1', fakeWs('u1'), stuck);
+        const kept = reg.open('u:u2', wsDone, done);
+        reg.detach(wsDone);
+        reg.close(kept); // 끝난 답을 늦은 재연결용으로 보관 중
+        const startedAt = Date.now();
+        expect(await reg.stopAll(80)).toBe(1);
+        expect(Date.now() - startedAt).toBeLessThan(1000);
+        expect([stuck.signal.aborted, done.signal.aborted]).toEqual([true, false]);
+    });
+});
+
 describe('InFlightStreamRegistry — 송신 백프레셔', () => {
     beforeEach(() => { jest.useFakeTimers(); });
     afterEach(() => { jest.useRealTimers(); });
