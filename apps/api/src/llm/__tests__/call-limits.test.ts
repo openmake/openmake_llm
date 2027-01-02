@@ -80,5 +80,10 @@ describe('상한 없이 나가는 길이 없다', () => {
         expect(read('llm/client.ts')).toMatch(/withOutputCap\(/);
         expect(read('llm/client.ts')).toMatch(/createCallLimiter\(/);
     });
+    it('기능 호출(callJson)로 대화 모델을 부르는 곳은 출력 길이와 제한 시간을 적어 보낸다', () => {
+        const callers = files.filter((f) => /\bcallJson\b/.test(read(f)) && /\bmessages: /.test(read(f)));
+        expect(callers.length).toBeGreaterThan(2);
+        expect(callers.filter((f) => !/max_tokens: /.test(read(f)) || !/timeoutMs: /.test(read(f)))).toEqual([]);
+    });
     it.each(SHORT)('%s 는 출력 길이를 적어 보낸다', (f) => { expect(read(f)).toMatch(/max_tokens: /); });
 });
