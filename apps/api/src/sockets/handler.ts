@@ -53,7 +53,7 @@ import { replyToAppPing } from './ws-app-ping';
 import { handleRequestAgents } from './ws-agents-handler';
 import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
 import { handleBridgeMessage, closeExpiredBridge } from './ws-bridge-handler';
-import { defersExpiry, refuseWhileExpired } from './ws-token-expiry';
+import { defersExpiry, refuseExpired, refuseWhileExpired } from './ws-token-expiry';
 import { allowApiKeyMessage, connectionHasScope } from './ws-api-key-gate';
 import { API_KEY_ACCESS } from '../config/api-key-scopes';
 import { withSpan } from '../observability/otel';
@@ -292,7 +292,6 @@ export class WebSocketHandler {
                             return;
                         }
                         if (replyToAppPing(ws, msg)) return; // 앱 수준 생존 확인 — 빈도 제한·활동·로그 밖(ws-app-ping)
-                        if (this.isTokenExpired(extWs) && refuseWhileExpired(ws, msg?.type)) return; // 답을 만드는 중이라 닫기를 미룬 연결
 
                         log.debug(`[WS] 메시지 수신: type=${msg.type}`);
                         this.touchActivity(extWs);
@@ -312,6 +311,8 @@ export class WebSocketHandler {
                             ws.send(connectionErrorFrame(extWs._noticeLanguage, 'messageRateLimited'));
                             return;
                         }
+
+                        if (this.isTokenExpired(extWs) && refuseWhileExpired(ws, msg.type)) return; // 답을 만드는 중이라 닫기를 미룬 연결
 
                         await this.handleMessage(ws, msg);
                     } catch (e: unknown) {
@@ -364,7 +365,7 @@ export class WebSocketHandler {
 
             switch (typedMsg.type) {
                 case 'refresh':
-                    await this.handleRefresh(ws, typedMsg);
+                    if (!await this.handleRefresh(ws, typedMsg)) break;
                     ws.send(JSON.stringify({
                         type: 'update',
                         data: buildUpdatePayload(this.cluster, (ws as ExtendedWebSocket)._authenticatedUserRole)
@@ -393,13 +394,15 @@ export class WebSocketHandler {
         });
     }
 
-    private async handleRefresh(ws: WebSocket, msg: WSMessage): Promise<void> {
+    private async handleRefresh(ws: WebSocket, msg: WSMessage): Promise<boolean> {
         const extWs = ws as ExtendedWebSocket;
         // 클라이언트가 새 access token을 전송하여 WebSocket 세션 인증 갱신
         // 주의: 이것은 HTTP refresh token 흐름과 별개 — access token만 허용됨
         const newAccessToken = typeof msg.authToken === 'string' ? msg.authToken : null;
         if (!newAccessToken) {
-            return;
+            if (!this.isTokenExpired(extWs)) return true;
+            refuseExpired(ws);
+            return false;
         }
 
         const refreshed = await refreshWebSocketAuthentication(newAccessToken, log);
@@ -407,14 +410,14 @@ export class WebSocketHandler {
             ws.send(connectionErrorFrame(extWs._noticeLanguage, 'authRefreshFailed'));
             this.unregisterConnection(ws);
             ws.close(1008, 'refresh_auth_failed');
-            return;
+            return false;
         }
 
         if (extWs._authenticatedUserId && extWs._authenticatedUserId !== refreshed.userId) {
             ws.send(connectionErrorFrame(extWs._noticeLanguage, 'refreshUserMismatch'));
             this.unregisterConnection(ws);
             ws.close(1008, 'user_mismatch');
-            return;
+            return false;
         }
 
         extWs._authenticatedUserId = refreshed.userId;
@@ -425,6 +428,7 @@ export class WebSocketHandler {
         extWs._authTokenFingerprint = refreshed.tokenFingerprint;
         extWs._authMethod = refreshed.authMethod;
         this.touchActivity(extWs);
+        return true;
     }
 
     /**
@@ -556,12 +560,17 @@ export class WebSocketHandler {
      * @param data - 전송할 JSON 직렬화 가능 데이터
      */
     public broadcast(data: Record<string, unknown>): void {
-        broadcastWithBackpressure(this.clients, this.slowClientCounters, data);
+        broadcastWithBackpressure(this.unexpired(this.clients as Set<ExtendedWebSocket>), this.slowClientCounters, data);
+    }
+
+    /** 알림을 받을 연결 — 토큰이 만료됐으면(답을 만드는 중이라 닫기를 미룬 것도) 뺀다. 만들던 답은 그 연결로 바로 보내므로 여기를 지나지 않는다 */
+    private unexpired(connections: Iterable<ExtendedWebSocket>): ExtendedWebSocket[] {
+        return [...connections].filter((c) => !this.isTokenExpired(c));
     }
 
     /** 관리자 연결에만 backpressure 정책으로 전송한다(인증 보강, 2026-11-08 점검). */
     private broadcastToAdmins(data: Record<string, unknown>): void {
-        sendToConnections(selectAdminConnections(this.clients as Set<ExtendedWebSocket>), data, this.slowClientCounters);
+        sendToConnections(selectAdminConnections(this.unexpired(this.clients as Set<ExtendedWebSocket>)), data, this.slowClientCounters);
     }
 
     /**
@@ -581,7 +590,7 @@ export class WebSocketHandler {
      */
     public sendToUser(userId: string, data: Record<string, unknown>): void {
         if (!userId) return;
-        const connections = [...this.guard.getUserConnections(userId)].filter((c) => connectionHasScope(c, API_KEY_ACCESS.agentTasks));
+        const connections = this.unexpired(this.guard.getUserConnections(userId) as Set<ExtendedWebSocket>).filter((c) => connectionHasScope(c, API_KEY_ACCESS.agentTasks));
         if (connections.length === 0) return;
         sendToConnections(connections, data, this.slowClientCounters);
     }

@@ -7,13 +7,14 @@ process.env.WS_STREAM_DETACH_GRACE_MS = '400';
 import { EventEmitter } from 'events';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { ClusterManager } from '../../cluster/manager';
-import { emitUserAuthRevoked } from '../../utils/event-bus';
+import { AGENT_TASK_PROGRESS, emitUserAuthRevoked, getEventBus } from '../../utils/event-bus';
 
 type AuthResult = { userId: string | null; userRole: string; authMethod?: string; tokenExpiresAtMs?: number };
 let authResult: AuthResult = { userId: 'u-exp', userRole: 'user', authMethod: 'cookie' };
+let refreshResult: AuthResult = { userId: null, userRole: 'guest' };
 jest.mock('../ws-auth', () => ({
     authenticateWebSocket: jest.fn(async () => authResult),
-    refreshWebSocketAuthentication: jest.fn(async () => ({ userId: null })),
+    refreshWebSocketAuthentication: jest.fn(async () => refreshResult),
 }));
 jest.mock('../../security/cors-policy', () => ({ isOriginAllowed: () => true }));
 jest.mock('../../runtime-ports/tool-runtime', () => ({ getToolRuntime: () => ({ listTools: async () => [] }) }));
@@ -44,6 +45,7 @@ const beat = (): void => beats.at(-1)!();
 describe('접속 토큰 만료 (실제 소켓)', () => {
     let wss: WebSocketServer;
     let handler: InstanceType<typeof WebSocketHandler>;
+    let cluster: EventEmitter & ClusterManager;
     let port: number;
     const clients: WebSocket[] = [];
 
@@ -52,9 +54,9 @@ describe('접속 토큰 만료 (실제 소켓)', () => {
         wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
         await new Promise<void>((r) => wss.once('listening', r));
         port = (wss.address() as { port: number }).port;
-        const cluster = Object.assign(new EventEmitter(), {
+        cluster = Object.assign(new EventEmitter(), {
             clusterName: 'test', getStats: () => ({}), getNodes: () => [],
-        }) as unknown as ClusterManager;
+        }) as unknown as EventEmitter & ClusterManager;
         handler = new WebSocketHandler(wss, cluster);
     });
     afterEach(async () => {
@@ -65,7 +67,7 @@ describe('접속 토큰 만료 (실제 소켓)', () => {
     });
 
 
-    const expiresIn = (ms?: number): void => { authResult = { userId: 'u-exp', userRole: 'user', authMethod: 'cookie', ...(ms !== undefined && { tokenExpiresAtMs: Date.now() + ms }) }; };
+    const expiresIn = (ms?: number, userRole = 'user'): void => { authResult = { userId: 'u-exp', userRole, authMethod: 'cookie', ...(ms !== undefined && { tokenExpiresAtMs: Date.now() + ms }) }; };
     async function open(): Promise<{ client: WebSocket; received: Event[]; closed: () => number | null; reason: () => string }> {
         const client = new WebSocket(`ws://127.0.0.1:${port}/`);
         clients.push(client);
@@ -96,9 +98,9 @@ describe('접속 토큰 만료 (실제 소켓)', () => {
     const errors = (received: Event[]): unknown[] => received.filter((m) => m.type === 'error').map((m) => m.message);
 
     /** 답을 만드는 중에 토큰이 만료된 연결 */
-    async function expiredWhileGenerating() {
+    async function expiredWhileGenerating(userRole?: string) {
         const turn = generating();
-        expiresIn(150);
+        expiresIn(150, userRole);
         const c = await open();
         c.client.send(JSON.stringify({ type: 'chat', message: 'q' }));
         await until(() => c.received.some((m) => m.type === 'token'));
@@ -129,6 +131,57 @@ describe('접속 토큰 만료 (실제 소켓)', () => {
             await until(() => c.received.some((m) => m.token === '뒷부분'));
             c.turn.finish();
         });
+
+    describe('그동안 온 토큰 갱신은', () => {
+        const fresh = (userId: string | null): void => { refreshResult = { userId, userRole: 'user', tokenExpiresAtMs: Date.now() + 60_000 }; };
+        const after = async (message: Event) => {
+            const c = await expiredWhileGenerating('admin');
+            const before = c.received.length;
+            const stats = jest.spyOn(cluster, 'getStats');
+            await send(c, { type: 'refresh', ...message });
+            return { c, stats, got: c.received.slice(before).map((m) => (m.type === 'update' ? 'update' : m.message)) };
+        };
+
+        it('같은 계정의 새 토큰이면 상태를 보내고 새 질문을 받는다', async () => {
+            fresh('u-exp');
+            const { c, got } = await after({ authToken: 'new' });
+            expect([got, c.closed(), c.turn.signal.aborted]).toEqual([['update'], null, false]);
+            await send(c, { type: 'chat', message: '새 질문' });
+            expect(handleChatMessage).toHaveBeenCalledTimes(2);
+        });
+
+        it('새 토큰이 없으면 만료로 거절한다 — 연결과 만들던 답은 그대로다', async () => {
+            const { c, got } = await after({});
+            expect([got, c.closed(), c.turn.signal.aborted]).toEqual([[M.ko.tokenExpired], null, false]);
+        });
+
+        it.each([['확인되지 않는 토큰', null, 'authRefreshFailed', 'refresh_auth_failed'], ['다른 계정의 토큰', 'u-other', 'refreshUserMismatch', 'user_mismatch']] as const)(
+            '%s이면 닫고 상태를 보내지 않는다', async (_name, userId, message, reason) => {
+                fresh(userId);
+                const { c, stats, got } = await after({ authToken: 'new' });
+                await until(() => c.closed() !== null);
+                expect(stats).not.toHaveBeenCalled(); // 닫는 연결에는 글이 나가지 않는다 — 상태를 만들지도 않는다
+                expect([got, c.closed(), c.reason()]).toEqual([[M.ko[message]], 1008, reason]);
+            });
+    });
+
+    it('그동안 다른 작업의 진행과 관리자 알림, 전체 알림은 가지 않는다', async () => {
+        const notify = async (c: { received: Event[] }): Promise<unknown[]> => {
+            const before = c.received.length;
+            getEventBus().emit(AGENT_TASK_PROGRESS, { userId: 'u-exp', taskId: 't', status: 'running', progress: 1, currentTurn: 1 });
+            cluster.emit('event', { type: 'node:online' });
+            handler.broadcast({ type: 'notice' });
+            await wait(40);
+            return c.received.slice(before).map((m) => m.type);
+        };
+        const c = await expiredWhileGenerating('admin');
+        expect(await notify(c)).toEqual([]);
+        expiresIn(undefined, 'admin');
+        expect(await notify(await open())).toHaveLength(3);
+        c.turn.say({ type: 'token', token: '뒷부분' });
+        await until(() => c.received.some((m) => m.token === '뒷부분'));
+        c.turn.finish();
+    });
 
     it('그동안에도 만들던 답은 멈출 수 있다', async () => {
         const c = await expiredWhileGenerating();

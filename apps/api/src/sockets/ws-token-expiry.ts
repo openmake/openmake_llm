@@ -22,7 +22,7 @@ export function defersExpiry(extWs: ExtendedWebSocket): boolean {
     return true;
 }
 
-/** 만료된 동안에도 받는 것 — 만들던 답을 멈추는 것과 토큰을 새로 내는 것 */
+/** 만료된 동안에도 받는 것 — 만들던 답을 멈추는 것과 토큰을 새로 내는 것(새 토큰이 없으면 handler 가 거절한다) */
 const ACCEPTED: ReadonlySet<string> = new Set<WSMessage['type']>(['abort', 'refresh']);
 
 /**
@@ -32,6 +32,11 @@ const ACCEPTED: ReadonlySet<string> = new Set<WSMessage['type']>(['abort', 'refr
 export function refuseWhileExpired(ws: WebSocket, type: unknown): boolean {
     if (typeof type === 'string' && ACCEPTED.has(type)) return false;
     log.info('[WS] 인증 토큰이 만료된 연결의 요청을 거절했다');
-    if (type === 'chat' || type === 'resume') ws.send(connectionErrorFrame((ws as ExtendedWebSocket)._noticeLanguage, 'tokenExpired'));
+    if (type === 'chat' || type === 'resume') refuseExpired(ws);
     return true;
+}
+
+/** 만료를 알린다 — 연결은 닫지 않는다 */
+export function refuseExpired(ws: WebSocket): void {
+    ws.send(connectionErrorFrame((ws as ExtendedWebSocket)._noticeLanguage, 'tokenExpired'));
 }
