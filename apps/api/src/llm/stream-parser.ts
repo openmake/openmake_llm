@@ -27,7 +27,7 @@ import { parseToolCallArguments } from './tool-call-args';
 import { createLogger } from '../utils/logger';
 import { coerceChatCompletion } from './nonstream-body';
 import { STREAM_TTFC_WARN_MS } from '../config/core-runtime-limits';
-import { FALLBACK_REASONING_ONLY_NOTICE, shouldPromoteReasoningOnly } from './reasoning-only-recovery';
+import { FALLBACK_REASONING_ONLY_NOTICE, cutTextMayBeReasoning, shouldPromoteReasoningOnly } from './reasoning-only-recovery';
 import { readCachedPromptTokens } from './cached-prompt-tokens';
 import { readUsageCostMicros } from './usage-cost';
 import { isAbortedStream, markAborted, isCutAnswer } from './stream-abort';
@@ -354,11 +354,12 @@ export async function streamChat(
     // 채널로 라우팅하여 content=null 을 반환. 이 경우 reasoning 을 본 답변으로 승격하여
     // 사용자에게 빈 화면이 보이지 않도록 한다. finish_reason="length" 면 절단 안내도 부착.
     // 단 thinking 을 명시 요청했고 서버가 추론을 분리해 보낸 정상 종료 턴은 승격하지 않는다(reasoning-only-recovery).
-    // 다 오기 전에 끊긴 답도 승격하지 않는다 — 쓰다 만 추론이 답으로 나가고 저장된다.
-    const cut = isCutAnswer(markAborted(aborted, { metrics: { finish_reason: finishReason ?? undefined } }));
+    // 다 오기 전에 끊긴 답은, 받은 글이 쓰다 만 추론일 수 있으면 승격하지 않는다 — 답으로 나가고 저장된다.
+    const unfinished = isCutAnswer(markAborted(aborted, { metrics: { finish_reason: finishReason ?? undefined } }))
+        && cutTextMayBeReasoning({ enableThinking: kwargs.enable_thinking, serverReasoningField: usesReasoningField, model: request.model, providerId: request.providerId });
     let finalContent = reasoningSplit.content;
     let finalThinking = thinking;
-    if (!cut && !finalContent && thinking && toolCalls.length === 0 && shouldPromoteReasoningOnly({
+    if (!unfinished && !finalContent && thinking && toolCalls.length === 0 && shouldPromoteReasoningOnly({
         enableThinking: kwargs.enable_thinking, serverReasoningField: usesReasoningField,
         finishReason, model: request.model, thinkingChars: thinking.length, completionTokens,
     })) {

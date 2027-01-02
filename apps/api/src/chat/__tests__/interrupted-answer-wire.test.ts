@@ -53,6 +53,7 @@ jest.mock('../../services/chat-service/thinking-summarizer', () => ({
 import { ChatRequestHandler } from '../request-handler';
 import type { ChatRequestParams } from '../request-handler-types';
 import { LLMClient } from '../../llm/client';
+import * as modelDefaults from '../../config/model-defaults';
 import { LocalLLMProvider } from '../../providers/local-llm-provider';
 import { streamFromExternalProvider } from '../../services/chat-service/external-fallback';
 
@@ -131,4 +132,25 @@ it.each([
     expect(r.error).toBeUndefined();
     expect(r.shown).toBe('답은 3 입니다.');
     expect(r.saves).toMatchObject([{ content: '답은 3 입니다.', interrupted: false }]);
+});
+
+describe('추론을 켤지 정하지 않고 부른 호출이 본문을 쓰다가 끊기면', () => {
+    const call = async (config: { model: string; providerId?: string }): Promise<string[]> => {
+        chunks = ROLE + text('하나 둘');
+        ends = false;
+        const shown: string[] = [];
+        await new LLMClient({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, ...config })
+            .chat([{ role: 'user', content: 'q' }], undefined, (t) => { if (t) shown.push(t); }, { stall: { firstChunkMs: 5000, idleMs: 100 } })
+            .catch(() => undefined);
+        return shown;
+    };
+
+    it('추론하지 않는 모델이면 받은 글이 본문이다', async () => {
+        expect(await call({ model: 'm' })).toEqual(['하나 둘']);
+    });
+
+    it.each([['추론하는 모델이면', { model: 'thinks-1' }], ['외부 모델이면', { model: 'm', providerId: 'p' }]])('%s 생각일 수 있어 본문으로 쓰지 않는다', async (_name, config) => {
+        jest.spyOn(modelDefaults, 'resolveLocalCapabilities').mockImplementation((id) => ({ toolCalling: true, thinking: id === 'thinks-1', vision: false, streaming: true }));
+        expect(await call(config)).toEqual([]);
+    });
 });
