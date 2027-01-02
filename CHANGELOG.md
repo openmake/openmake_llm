@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.243.6](https://github.com/openmake/openmake_llm/compare/v1.243.5...v1.243.6) (2027-01-02)
+
+
+### 🐛 버그 수정
+
+* **chat:** 답을 만드는 동안에는 접속 토큰이 만료돼도 연결을 닫지 않는다 ([692c173](https://github.com/openmake/openmake_llm/commit/692c1734bc6b556efd64eb433cbd689e80270b56))
+* **chat:** 만드는 중인 답이 연결이 끝나는 여러 경우에도 이어지거나 남는다 ([f28457b](https://github.com/openmake/openmake_llm/commit/f28457beb01a7f71d1fd85093c25e46aa2c2c12e))
+* **chat:** 만드는 중인 답이 연결이 끝나는 여러 경우에도 이어지거나 남는다 ([4d4986c](https://github.com/openmake/openmake_llm/commit/4d4986cff8d9e8ca4d9f976e5cdfdb99fed3b678))
+* **chat:** 만료된 연결에는 만들던 답만 보낸다 ([4c79736](https://github.com/openmake/openmake_llm/commit/4c797367332839711d3186103ee4b99fd0ee6b71))
+* **chat:** 접속 토큰이 만료되면 갱신한 뒤에만 이어받고, 서버가 꺼질 때 새 답을 받지 않는다 ([5851974](https://github.com/openmake/openmake_llm/commit/5851974d54404cde01c4a4a7039a0a06bec45393))
+* **web:** 접속을 갱신하는 동안 새 질문을 받지 않고, 떠난 대화의 답은 이어받지 않는다 ([8a582d3](https://github.com/openmake/openmake_llm/commit/8a582d33c9b24230680d99518fc8e8acd101e9bb))
+
+
+### ♻️ 리팩터링
+
+* **sockets:** 접속 토큰의 만료 처리를 제 파일로 옮긴다 ([e240d3b](https://github.com/openmake/openmake_llm/commit/e240d3b9acbf6b745890d01ab2ec2f7f3de78543))
+
 ## [1.243.5](https://github.com/openmake/openmake_llm/compare/v1.243.4...v1.243.5) (2027-01-02)
 
 
