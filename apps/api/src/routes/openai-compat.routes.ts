@@ -14,6 +14,7 @@ import { resolveLocalModelId } from '../config/local-model-alias';
 import { parseFullModelId } from '../providers/i-provider';
 import { ProviderError } from '../providers/provider-errors';
 import { openAICompatQuotaEvent, rejectExhaustedQuotaBeforeStream, sendOpenAICompatQuotaError } from './openai-compat-quota-error';
+import { openAICompatTimeoutEvent, sendOpenAICompatTimeoutError } from './openai-compat-timeout-error';
 import { getProviderCatalogEntry } from '../config/external-providers';
 import { ExternalKeysRepository } from '../data/repositories/external-keys-repo';
 import { OpenAICompatSessionRepository } from '../data/repositories/oaicompat-session-repo';
@@ -388,7 +389,7 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
             if (!abortSignal.aborted) {
                 const message = error instanceof Error ? error.message : 'streaming error';
                 // 사용자 쿼터 오류는 200 헤더가 이미 나가 상태를 못 바꾸므로 OpenAI 형식 type·code 로 구분한다
-                sse.write(`data: ${JSON.stringify(openAICompatQuotaEvent(error) ?? { error: { message } })}\n\n`);
+                sse.write(`data: ${JSON.stringify(openAICompatQuotaEvent(error) ?? openAICompatTimeoutEvent(error) ?? { error: { message } })}\n\n`);
                 sse.write(OpenAICompatService.buildDoneEvent());
             }
             res.end();
@@ -474,7 +475,7 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
         }
 
         // 사용자 쿼터 초과 429 · 쿼터 저장소 장애 503 (Retry-After) — 종전엔 아래 500 으로 나갔다
-        if (sendOpenAICompatQuotaError(res, error)) return;
+        if (sendOpenAICompatQuotaError(res, error) || sendOpenAICompatTimeoutError(res, error)) return;
 
         const message = error instanceof Error ? error.message : 'Request failed';
         openaiError(res, 500, message);

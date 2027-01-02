@@ -172,6 +172,7 @@ export async function processExternalToolCalling(params: {
         {
             ...(effectiveTools && { tools: effectiveTools, clientTools: true }),
             ...(tool_choice !== undefined && { tool_choice }),
+            stall: {}, // 조용하면 끊는다(llm/stream-stall)
             // 클라이언트 중단 시 upstream 요청도 끊는다 — 외부 provider 분기(위)와 같은 처리.
             ...(_abortSignal && { signal: _abortSignal }),
         }
