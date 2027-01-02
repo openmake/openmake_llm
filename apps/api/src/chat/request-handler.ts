@@ -408,7 +408,6 @@ export class ChatRequestHandler {
             originalMessage: originalMessage ?? rawMessage,
             userLocation: params.userLocation,
             format: params.format,
-            onReasoning: turn.onReasoning,
             onServedModel: (fullId) => { servedModel = fullId; params.onServedModel?.(fullId); },
             ...(params.startUserServers ? { startUserServers: params.startUserServers } : {}),
         };
@@ -437,7 +436,6 @@ export class ChatRequestHandler {
             turn.onToken(token);
         };
         const onThinkingWithSummary = (thinking: string) => {
-            turn.onReasoning();
             summarySession.onThinking(thinking);
             params.onThinking?.(thinking);
         };

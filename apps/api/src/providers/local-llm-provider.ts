@@ -222,7 +222,6 @@ export class LocalLLMProvider implements IProvider {
                     // 첫 SSE 청크 = 업스트림 생존 — fast-fail 취소 (tool-call-only 응답 포함).
                     onActivity: clearFastFail,
                     ...(callbacks.onToolCallStart ? { onToolCallStart: callbacks.onToolCallStart } : {}),
-                    ...(callbacks.onReasoning ? { onReasoning: callbacks.onReasoning } : {}),
                     // 조용하면 끊는다 — 첫 조각은 fast-fail 이 걸린 시도면 그것이 보고, 아니면(다시 부른 시도 포함) 기본 시한이 본다.
                     stall: fastFailController ? { firstChunkMs: 0 } : {},
                     // 사용자가 화면에서 기다리는 채팅 — 스케줄링 우선순위 최상(PR-13, 플래그 OFF 면 계측 분류만)

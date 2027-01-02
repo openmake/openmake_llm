@@ -24,14 +24,13 @@ import { ArtifactStreamParser, type ArtifactStreamCallbacks } from './artifact-p
 import { extractCoTFromContent } from './cot-extractor';
 import { PseudoToolCallGate, stripPseudoToolCalls, recoverAgentHermes } from './pseudo-tool-call-parser';
 import { parseToolCallArguments } from './tool-call-args';
-import { watchReasoning } from './reasoning-trace';
 import { createLogger } from '../utils/logger';
 import { coerceChatCompletion } from './nonstream-body';
 import { STREAM_TTFC_WARN_MS } from '../config/core-runtime-limits';
-import { FALLBACK_REASONING_ONLY_NOTICE, cutTextMayBeReasoning, shouldPromoteReasoningOnly } from './reasoning-only-recovery';
+import { FALLBACK_REASONING_ONLY_NOTICE, shouldPromoteReasoningOnly } from './reasoning-only-recovery';
 import { readCachedPromptTokens } from './cached-prompt-tokens';
 import { readUsageCostMicros } from './usage-cost';
-import { isAbortedStream, markAborted, isCutAnswer } from './stream-abort';
+import { isAbortedStream, markAborted } from './stream-abort';
 import { toResponseFormat, toOpenAIMessages, toOpenAITools, toWireToolFields, applyOptionsToRequest } from './openai-request';
 import { ToolNameCodec } from '../providers/tool-name-codec';
 
@@ -110,8 +109,6 @@ export async function streamChat(
     onChunk?: () => void,
     /** 첫 도구 호출 조각이 왔을 때 1회 호출 — 추론만 이어지는 호출의 상한(chat-service/thinking-cap)이 세기를 멈춘다. */
     onToolCallStart?: () => void,
-    /** 추론의 흔적(추론 필드, 본문 속 추론 태그)을 처음 봤을 때 1회 호출 — 태그를 나누기 전의 글로 본다. */
-    onReasoning?: () => void,
 ): Promise<ChatMessage & { metrics?: UsageMetrics; aborted?: true }> {
     // `server::tool` 은 OpenAI 함수 이름 규약 밖 — 이 요청의 wire 에서만 인코딩하고 받은 호출 이름은 되돌린다(로컬·게이트웨이·외부 직결 공통).
     const codec = new ToolNameCodec();
@@ -182,8 +179,6 @@ export async function streamChat(
     // 배타적이며, 동시 활성 시 답변 content 가 pendingReasoning 으로 흡수→thinking 오분류→
     // recovery 가 reasoning+답변 전체를 content 로 승격하는 누수가 발생한다.
     let usesReasoningField = false;
-    /** 본문 채널에서 닫는 추론 태그를 받았는가 */
-    let closedByTag = false;
 
     // 텍스트로 새어나온 툴콜(`<tool_call><function=...>`) 게이트 — vLLM 이 tools 없는 요청에
     // 툴 파서를 적용하지 않아 원문이 content 로 흘러나오는 경우의 안전망. 캡처분은 사용자에게
@@ -202,7 +197,7 @@ export async function streamChat(
     const emitContent = (text: string) => pushVisible(pseudoGate.feed(text));
 
     let activityFired = false;
-    for await (const raw of watchReasoning(stream as unknown as AsyncIterable<OpenAIChatChunk>, () => onReasoning?.())) {
+    for await (const raw of stream as unknown as AsyncIterable<OpenAIChatChunk>) {
         if (!activityFired) {
             activityFired = true;
             // TTFC(first-chunk) 관측 — fast-fail 진단용. 임계 초과 시에만 warn.
@@ -237,7 +232,6 @@ export async function streamChat(
                         onToken('', reasoningPart);
                     }
                     inReasoning = false;
-                    closedByTag = true;
                     if (contentPart) emitContent(contentPart);
                     pendingReasoning = '';
                 } else if (pendingReasoning.length > THINK_CLOSE.length) {
@@ -360,13 +354,9 @@ export async function streamChat(
     // 채널로 라우팅하여 content=null 을 반환. 이 경우 reasoning 을 본 답변으로 승격하여
     // 사용자에게 빈 화면이 보이지 않도록 한다. finish_reason="length" 면 절단 안내도 부착.
     // 단 thinking 을 명시 요청했고 서버가 추론을 분리해 보낸 정상 종료 턴은 승격하지 않는다(reasoning-only-recovery).
-    // 다 오기 전에 끊긴 답은, 받은 글이 쓰다 만 추론일 수 있으면 승격하지 않는다 — 답으로 나가고 저장된다.
-    const reasoningTag = closedByTag || !!reasoningSplit.thinking || /^\s*<think>/.test(thinking);
-    const unfinished = isCutAnswer(markAborted(aborted, { metrics: { finish_reason: finishReason ?? undefined } }))
-        && cutTextMayBeReasoning({ enableThinking: kwargs.enable_thinking, serverReasoningField: usesReasoningField, reasoningTag, model: request.model, providerId: request.providerId });
     let finalContent = reasoningSplit.content;
     let finalThinking = thinking;
-    if (!unfinished && !finalContent && thinking && toolCalls.length === 0 && shouldPromoteReasoningOnly({
+    if (!finalContent && thinking && toolCalls.length === 0 && shouldPromoteReasoningOnly({
         enableThinking: kwargs.enable_thinking, serverReasoningField: usesReasoningField,
         finishReason, model: request.model, thinkingChars: thinking.length, completionTokens,
     })) {

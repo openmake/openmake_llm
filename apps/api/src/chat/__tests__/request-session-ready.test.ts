@@ -221,7 +221,7 @@ describe('processChat 중단된 턴 — 답 행도 남긴다', () => {
         expect(meta.interruptedAt.getTime()).toBeGreaterThanOrEqual(before);
     });
 
-    it.each([['글을 쓰다가', '여기까지'], ['답이 시작되기 전에', '']])('모델이 %s 조용해 앱이 끊은 턴도 같게 저장하고, 그 오류를 그대로 알린다', async (_name, text) => {
+    it.each([['글을 쓰다가', '여기까지'], ['답이 시작되기 전에', '']])('모델이 %s 조용해 앱이 끊은 턴은 본문 없이 한 번 저장하고, 그 오류를 그대로 알린다', async (_name, text) => {
         mockThinking.mockReturnValue('생각한 것');
         const stalled = new ProviderError('UPSTREAM_TIMEOUT', '모델 무응답 시한 초과 (idle, 60000ms)');
         mockProcessMessage.mockImplementation(async (_req: unknown, onToken: (t: string) => void) => { if (text) onToken(text); throw stalled; });
@@ -230,7 +230,7 @@ describe('processChat 중단된 턴 — 답 행도 남긴다', () => {
         await expect(ChatRequestHandler.processChat(params({ clientMessageId: 'm-1', abortSignal: new AbortController().signal }))).rejects.toBe(stalled);
         expect(mockSaveAssistant).toHaveBeenCalledTimes(1);
         const [, , content, , , persist, thinking, meta] = mockSaveAssistant.mock.calls[0];
-        expect([content, persist, thinking]).toEqual([text, true, '생각한 것']);
+        expect([content, persist, thinking]).toEqual(['', true, undefined]);
         expect(meta).toMatchObject({ clientMessageId: 'm-1' });
         expect(meta.interruptedAt.getTime()).toBeGreaterThanOrEqual(before);
     });
