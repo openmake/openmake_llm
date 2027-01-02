@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.244.0](https://github.com/openmake/openmake_llm/compare/v1.243.8...v1.244.0) (2027-01-02)
+
+
+### ✨ 기능
+
+* **chat:** 모델이 보이는 글 없이 만드는 동안 무엇을 만드는 중인지 보인다 ([1d62247](https://github.com/openmake/openmake_llm/commit/1d622472a75aa2e9f9eb7b1a7e46bfea50238366))
+* **chat:** 모델이 보이는 글 없이 만드는 동안 무엇을 만드는 중인지 보인다 ([2a65560](https://github.com/openmake/openmake_llm/commit/2a6556017015fef754fe7bab9baefdcc1309c0da))
+
+
+### 🐛 버그 수정
+
+* **chat:** 진행 알림을 보내지 못해도 답을 잇고, 다시 이어받을 때 지난 진행 알림을 재생하지 않는다 ([11fd412](https://github.com/openmake/openmake_llm/commit/11fd412dd572f488a88d487553449bd02e8e3404))
+
 ## [1.243.8](https://github.com/openmake/openmake_llm/compare/v1.243.7...v1.243.8) (2027-01-02)
 
 
