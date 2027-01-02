@@ -51,6 +51,7 @@ jest.mock('../../services/chat-service/thinking-summarizer', () => ({
 
 import { ChatRequestHandler } from '../request-handler';
 import type { ChatRequestParams } from '../request-handler-types';
+import { ProviderError } from '../../providers/provider-errors';
 
 function deferred<T>() {
     let resolve!: (v: T) => void;
@@ -218,6 +219,26 @@ describe('processChat 중단된 턴 — 답 행도 남긴다', () => {
         expect([sid, content.trim(), persist, thinking]).toEqual(['s-existing-01', '여기까지', true, '생각한 것']);
         expect(meta).toMatchObject({ clientMessageId: 'm-1' });
         expect(meta.interruptedAt.getTime()).toBeGreaterThanOrEqual(before);
+    });
+
+    it.each([['글을 쓰다가', '여기까지'], ['답이 시작되기 전에', '']])('모델이 %s 조용해 앱이 끊은 턴은 본문 없이 한 번 저장하고, 그 오류를 그대로 알린다', async (_name, text) => {
+        mockThinking.mockReturnValue('생각한 것');
+        const stalled = new ProviderError('UPSTREAM_TIMEOUT', '모델 무응답 시한 초과 (idle, 60000ms)');
+        mockProcessMessage.mockImplementation(async (_req: unknown, onToken: (t: string) => void) => { if (text) onToken(text); throw stalled; });
+        const before = Date.now();
+        // 새 대화의 첫 턴이어도 남긴다 — 중지와 같다
+        await expect(ChatRequestHandler.processChat(params({ clientMessageId: 'm-1', abortSignal: new AbortController().signal }))).rejects.toBe(stalled);
+        expect(mockSaveAssistant).toHaveBeenCalledTimes(1);
+        const [, , content, , , persist, thinking, meta] = mockSaveAssistant.mock.calls[0];
+        expect([content, persist, thinking]).toEqual(['', true, undefined]);
+        expect(meta).toMatchObject({ clientMessageId: 'm-1' });
+        expect(meta.interruptedAt.getTime()).toBeGreaterThanOrEqual(before);
+    });
+
+    it('그 밖의 오류로 끝난 턴은 중단으로 저장하지 않는다', async () => {
+        mockProcessMessage.mockImplementation(async (_req: unknown, onToken: (t: string) => void) => { onToken('여기까지'); throw new ProviderError('UPSTREAM_ERROR', 'boom'); });
+        await expect(ChatRequestHandler.processChat(params({ ...FAR }))).rejects.toThrow('boom');
+        expect(mockSaveAssistant).not.toHaveBeenCalled();
     });
 
     it('답이 시작되기 전에 중단되면 빈 본문으로 남긴다 — 추론을 본문으로 올리지 않는다', async () => {

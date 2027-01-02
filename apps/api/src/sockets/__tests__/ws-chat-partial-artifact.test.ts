@@ -30,6 +30,7 @@ jest.mock('../../runtime-ports/tool-runtime', () => ({ getToolRuntime: () => ({ 
 
 import { handleChatMessage } from '../ws-chat-handler';
 import { WS_ERROR_MESSAGES } from '../ws-chat-locales';
+import { ProviderError } from '../../providers/provider-errors';
 import type { ExtendedWebSocket, WSMessage } from '../ws-types';
 import type { ChatRequestParams, ChatResult } from '../../chat/request-handler-types';
 
@@ -89,6 +90,12 @@ describe('오류로 끊긴 답의 부분 응답 저장 — 아티팩트 태그 �
     it('아티팩트 없는 끊긴 답은 받은 글이 그대로 저장된다', async () => {
         const r = await runTurn(['부분 답이에요.\n\n', '- 항목 a < b'], new Error('boom'));
         expect(r.saved).toBe(`부분 답이에요.\n\n- 항목 a < b\n\n> ⚠️ ${NOTICE}`);
+    });
+
+    it('모델이 조용해 끊긴 답은 여기서 저장하지 않는다 — 요청 처리가 "중단됨" 으로 이미 남겼다. 오류 안내는 간다', async () => {
+        const r = await runTurn(['부분 답이에요.'], new ProviderError('UPSTREAM_TIMEOUT', '모델 무응답 시한 초과 (idle, 60000ms)'));
+        expect(r.saveCalls).toBe(0);
+        expect(r.sent.filter((e) => e.type === 'error')).toHaveLength(1);
     });
 
     it('중지(ABORTED)는 종전대로 저장하지 않는다', async () => {
