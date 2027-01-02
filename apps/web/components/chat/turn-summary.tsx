@@ -140,6 +140,7 @@ export function AnswerHead({
   interrupted?: boolean;
 }) {
   const activeTool = useAppStore((s) => s.activeTool);
+  const preparing = useAppStore((s) => s.preparing);
   const approvalPending = useAppStore((s) => s.pendingChatApprovals.length > 0);
   const agent = useAppStore((s) => s.activeAgent);
   const skills = useAppStore((s) => s.activeSkills);
@@ -158,7 +159,7 @@ export function AnswerHead({
   const open = picked ?? live;
   const detailsId = useId();
   const expandable = calls.length > 0 || !!reasoning;
-  const busy = live && (!contentStarted || !!activeTool || approvalPending || !!makingFile);
+  const busy = live && (!contentStarted || !!activeTool || approvalPending || !!makingFile || !!preparing);
   // 본문이 흐르는 동안의 알약도 초를 센다(시안 "검색 1회 · 3곳 읽음 · 6초") — 끝나면 메시지에 남은 턴 시간으로 바뀐다
   const now = useNow(live && !busy && startedAt !== null);
   const toggle = () => setPicked(!open);
@@ -172,6 +173,7 @@ export function AnswerHead({
       agent,
       skills,
       artifactFileName: makingFile,
+      preparing,
     });
     head = <ActivityLine activity={activity} startedAt={startedAt} expandable={expandable} expanded={open} onToggle={toggle} controlsId={open ? detailsId : undefined} />;
   } else {

@@ -731,6 +731,8 @@
       "makingArtifact": "아티팩트 만드는 중 · {file}",
       "thinking": "생각하는 중",
       "awaitingApproval": "승인을 기다리는 중",
+      "preparingTool": "도구 호출을 준비하는 중",
+      "preparingAnswer": "답을 준비하는 중",
       "elapsed": "{seconds}초",
       "detailsRegion": "이 답의 진행 과정",
       "retry": "다시 시도",

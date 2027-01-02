@@ -42,6 +42,7 @@ import { appendDeterministicBlocks } from './external-deterministic-append';
 import { DelegationNotMadeError } from './confirmed-delegation';
 import { delegatedResult } from './delegated-turn';
 import { createThinkingCap } from './thinking-cap';
+import { createGenerationProgress } from './generation-progress';
 import { dropUnfinishedCalls, limitEndOf, limitEnding } from './output-limit';
 import { toolRouteOf } from '../../llm/external-tool-policy';
 import { withoutAnsweredChoices } from './install-intent';
@@ -176,7 +177,8 @@ export async function runExternalStream(
     const routeRequirement = preSearchCovered ? toolRequirementOf({ tools, presetOnly, presetCount: presetToolCalls.length, skillRequiredToolNames: deps.skillRequiredToolNames }) : requirement;
     // 외부 도구 판정·전환(하네스 P1, 기본 off) — 필수 여부는 도구를 빼기 전에 정했다. 내부 전환 실행은 external-fallback 이 한다.
     const toolRouter = createChatToolRouter({ resolved, userId: req.userId, requirement: routeRequirement, allowLocal: EXTERNAL_CHAT_FALLBACK.ENABLED && !!deps.providerRouter, requestId: req.clientRequestId, preSearchCovered });
-    onToken = toolRouter.trackTokens(onToken);
+    const progress = createGenerationProgress(deps.onSystemEvent);
+    onToken = progress.track(toolRouter.trackTokens(onToken));
     /** 첫 턴 강제 도구 — 앞 시도가 이미 실행했거나 사전 검색이 충족했으면 다시 강제하지 않는다(enforce, 같은 검색 중복 방지) */
     const forcedName = forcedToolForAttempt(forcedFirstTurnToolName, carried, preSearchCovered);
     ctx.toolRoute = toolRouter.summary;
@@ -311,7 +313,7 @@ export async function runExternalStream(
                             onToken('', thinking);
                             cap.onThinking(thinking);
                         },
-                        onToolCallStart: cap.onOutput,
+                        ...progress.call(cap.onOutput),
                         onUsage: (usage) => {
                             deps.onUsage?.(usage);
                             inputTokensTotal += usage.prompt_tokens ?? 0;
@@ -495,6 +497,7 @@ export async function runExternalStream(
                 {
                     onToken: (token) => onToken(token, undefined),
                     onThinking: (thinking) => onToken('', thinking),
+                    ...progress.call(),
                     onUsage: (usage) => {
                         deps.onUsage?.(usage);
                         inputTokensTotal += usage.prompt_tokens ?? 0;

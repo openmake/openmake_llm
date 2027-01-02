@@ -6,6 +6,7 @@ import type * as ClientModule from '../../llm/client';
 import type * as LocalProviderModule from '../local-llm-provider';
 import type { ChatStreamCallbacks } from '../i-provider';
 import { OpenAICompatProvider } from '../openai-compat-provider';
+import { ChatGPTOAuthProvider } from '../chatgpt-oauth/provider';
 import { ResponsesStreamCollector, type ResponsesStreamEvent } from '../chatgpt-oauth/responses-mapping';
 import { startLlmFixture, sseChunk, type FixtureReply, type LlmFixture } from '../../__tests__/utils/llm-fixture-server';
 
@@ -57,6 +58,26 @@ describe.each(Object.entries(providers))('%s', (_name, make) => {
     it('도구를 부르지 않은 응답에는 알리지 않는다', async () => {
         expect(await stream(TEXT_ONLY)).toEqual(['추론:가', '글:답']);
     });
+});
+
+it.each(Object.entries(providers))('%s — 조각마다 그 조각의 글보다 먼저 알린다', async (_name, make) => {
+    reply = TEXT_ONLY;
+    const { events, callbacks } = recorder();
+    await make().streamChat({ messages: [{ role: 'user', content: 'q' }], modelId: 'm' }, { ...callbacks, onChunk: () => { events.push('조각'); } });
+    expect(events.slice(0, 5)).toEqual(['조각', '추론:가', '조각', '글:답', '조각']);
+});
+
+it('ChatGPT 구독 — 조각마다 그 조각의 글보다 먼저 알린다', async () => {
+    const sse = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`;
+    const body = sse({ type: 'response.output_text.delta', delta: '답' }) + sse({ type: 'response.function_call_arguments.delta', item_id: 'f', output_index: 1, delta: '{' })
+        + sse({ type: 'response.completed', response: { id: 'r', status: 'completed', output: [] } });
+    const provider = new ChatGPTOAuthProvider({
+        session: { accessToken: 'a', refreshToken: 'r', expiresAt: new Date(Date.now() + 3_600_000).toISOString() },
+        transportFactory: () => ({ baseURL: 'https://oauth.example.test/v1', fetch: async () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }) }),
+    });
+    const { events, callbacks } = recorder();
+    await provider.streamChat({ messages: [{ role: 'user', content: 'q' }], modelId: 'm' }, { ...callbacks, onChunk: () => { events.push('조각'); } });
+    expect(events).toEqual(['조각', '글:답', '조각', '조각']);
 });
 
 it('ChatGPT 구독 — 함수 호출 항목이 생길 때 한 번 알린다', () => {

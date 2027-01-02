@@ -731,6 +731,8 @@
       "makingArtifact": "正在生成工件 · {file}",
       "thinking": "正在思考",
       "awaitingApproval": "正在等待批准",
+      "preparingTool": "正在准备工具调用",
+      "preparingAnswer": "正在准备回答",
       "elapsed": "{seconds} 秒",
       "detailsRegion": "此回答的过程",
       "retry": "重试",

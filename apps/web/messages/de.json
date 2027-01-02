@@ -731,6 +731,8 @@
       "makingArtifact": "Erstellt Artefakt · {file}",
       "thinking": "Denkt nach",
       "awaitingApproval": "Wartet auf Freigabe",
+      "preparingTool": "Tool-Aufruf wird vorbereitet",
+      "preparingAnswer": "Antwort wird vorbereitet",
       "elapsed": "{seconds} s",
       "detailsRegion": "Verlauf dieser Antwort",
       "retry": "Erneut versuchen",
