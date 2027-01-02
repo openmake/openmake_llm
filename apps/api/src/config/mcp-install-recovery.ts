@@ -10,8 +10,11 @@
 import type { McpConnectErrorCode } from './mcp-connect-errors';
 
 export const MCP_INSTALL_RECOVERY = {
-    /** docker events 한 번의 제한 */
-    EVENTS_TIMEOUT_MS: parseInt(process.env.MCP_INSTALL_RECOVERY_EVENTS_TIMEOUT_MS || '', 10) || 10000,
+    /** docker 명령(기록 읽기·남은 컨테이너 없애기) 한 번의 제한 */
+    DOCKER_TIMEOUT_MS: parseInt(process.env.MCP_INSTALL_RECOVERY_DOCKER_TIMEOUT_MS || '', 10) || 10000,
+    /** 설치 컨테이너를 없애 보는 횟수와 사이 간격 */
+    REMOVE_ATTEMPTS: 3,
+    REMOVE_RETRY_MS: 1000,
     /** 기록을 찾는 기간의 앞뒤 여유 — 도커가 VM 안에서 돌면 시계가 조금 다르다. 실패했을 때만 이만큼 더 걸린다 */
     CLOCK_MARGIN_MS: parseInt(process.env.MCP_INSTALL_RECOVERY_CLOCK_MARGIN_MS || '', 10) || 2000,
 } as const;

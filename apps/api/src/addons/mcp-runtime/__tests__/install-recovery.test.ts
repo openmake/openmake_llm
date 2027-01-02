@@ -5,7 +5,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { clearUnfinishedInstalls, ranOutOfMemory, UNFINISHED_NPX_CLEANUP_SCRIPT } from '../install-recovery';
+import { clearUnfinishedInstalls, ranOutOfMemory, removeInstallContainers, UNFINISHED_NPX_CLEANUP_SCRIPT } from '../install-recovery';
 import { buildDockerArgs, type SandboxConfig } from '../sandbox-docker';
 import { toUserPoolClientConfig } from '../runtime-boot';
 import { MCP_RUNNER_CACHE_REPAIR } from '../../../config/mcp-runner-cache';
@@ -19,23 +19,33 @@ const config = () => cfg;
 const valuesOf = (args: string[], flag: string): string[] => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []));
 
 describe('ranOutOfMemory', () => {
-    it('이 프로세스가 띄운 그 서버의 컨테이너에, 시작한 뒤 남은 oom 기록만 묻는다', async () => {
-        const dockerExec = jest.fn().mockResolvedValue('oom\n');
+    it('이 프로세스가 띄운 그 서버의 컨테이너에, 시작한 뒤 남은 기록만 묻는다', async () => {
+        const dockerExec = jest.fn().mockResolvedValue('aa oom <no value>\naa die 137\n');
         const before = Date.now();
         await expect(ranOutOfMemory('../x', before, { config, dockerExec })).resolves.toBe(true);
         const [docker, args, timeout] = dockerExec.mock.calls[0] as [string, string[], number];
-        expect([docker, args[0], timeout]).toEqual(['/usr/bin/docker', 'events', MCP_INSTALL_RECOVERY.EVENTS_TIMEOUT_MS]);
-        expect(valuesOf(args, '--filter')).toEqual(['event=oom', 'label=openmake.serverId=.._x', 'label=openmake.pid=4321']);
+        expect([docker, args[0], timeout]).toEqual(['/usr/bin/docker', 'events', MCP_INSTALL_RECOVERY.DOCKER_TIMEOUT_MS]);
+        expect(valuesOf(args, '--filter')).toEqual(['event=oom', 'event=die', 'event=kill', 'label=openmake.serverId=.._x', 'label=openmake.pid=4321']);
         // `{{.ID}}` 는 docker 판에 따라 없는 필드라 명령이 실패한다(29 실측)
-        expect(valuesOf(args, '--format')).toEqual(['{{.Action}}']);
+        expect(valuesOf(args, '--format')).toEqual(['{{.Actor.ID}} {{.Action}} {{.Actor.Attributes.exitCode}}']);
         // 컨테이너에 실제로 붙이는 라벨과 같아야 찾는다
         const labels = valuesOf(buildDockerArgs({ command: 'npx', args: ['-y', 'a'], serverId: '../x', network: 'none' }, cfg), '--label');
-        for (const f of valuesOf(args, '--filter').slice(1)) expect(labels).toContain(f.replace(/^label=/, ''));
+        for (const f of valuesOf(args, '--filter').filter((v) => v.startsWith('label='))) expect(labels).toContain(f.replace(/^label=/, ''));
         // 도커가 VM 안에서 돌면 시계가 조금 다르다 — 양쪽에 여유를 둔다. 끝이 없으면 명령이 끝나지 않는다
         const [since, until] = [Number(valuesOf(args, '--since')[0]) * 1000, Number(valuesOf(args, '--until')[0]) * 1000];
         expect(before - since).toBe(MCP_INSTALL_RECOVERY.CLOCK_MARGIN_MS);
         expect(until).toBeGreaterThanOrEqual(before + MCP_INSTALL_RECOVERY.CLOCK_MARGIN_MS);
         expect(until).toBeLessThan(before + MCP_INSTALL_RECOVERY.CLOCK_MARGIN_MS + 5000);
+    });
+
+    it.each([
+        ['살아 있는 컨테이너의 자식만 죽었다', 'aa oom <no value>\n', true],
+        ['docker 가 oom 기록을 빠뜨렸다 — 아무도 죽이지 않았는데 137 로 끝났다', 'aa die 137\n', true],
+        ['다른 이유로 끝났다', 'aa die 1\n', false],
+        ['밖에서 죽였다', 'aa kill <no value>\naa die 137\n', false],
+        ['밖에서 죽인 것은 다른 컨테이너다', 'bb kill <no value>\naa die 137\nbb die 143\n', true],
+    ])('%s', async (_name, events, expected) => {
+        await expect(ranOutOfMemory('s', 0, { config, dockerExec: jest.fn().mockResolvedValue(events) })).resolves.toBe(expected);
     });
 
     it('기록이 없거나, 묻지 못하거나, 격리를 쓰지 않으면 아니다', async () => {
@@ -81,6 +91,32 @@ describe('clearUnfinishedInstalls', () => {
         } finally {
             fs.rmSync(root, { recursive: true, force: true });
         }
+    });
+});
+
+describe('removeInstallContainers', () => {
+    const LIST = ['ps', '-aq', '--filter', 'label=openmake.installing=true', '--filter', 'label=openmake.pid=4321'];
+
+    it('이 프로세스가 설치하려고 띄운 컨테이너만 찾아 없애고, 없어진 것을 확인한다', async () => {
+        const dockerExec = jest.fn().mockResolvedValueOnce('aa\nbb\n').mockResolvedValueOnce('').mockResolvedValueOnce('\n');
+        await removeInstallContainers({ config, dockerExec });
+        expect(dockerExec.mock.calls.map((c) => c[1])).toEqual([LIST, ['rm', '-f', 'aa', 'bb'], LIST]);
+        // 설치할 때만 붙는 라벨이다 — 평소 컨테이너는 걸리지 않는다
+        const labels = (installing?: boolean) => valuesOf(buildDockerArgs({ command: 'npx', args: ['-y', 'a'], serverId: 's', network: 'none', installing }, cfg), '--label');
+        for (const l of LIST.filter((a) => a.startsWith('label='))) expect(labels(true)).toContain(l.replace(/^label=/, ''));
+        expect(labels().join()).not.toContain('installing');
+    });
+
+    it('이미 사라지는 중이라 지우기가 실패해도 없어졌으면 된다', async () => {
+        const dockerExec = jest.fn().mockResolvedValueOnce('aa\n').mockRejectedValueOnce(new Error('removal already in progress')).mockResolvedValueOnce('');
+        await expect(removeInstallContainers({ config, dockerExec })).resolves.toBeUndefined();
+    });
+
+    it('끝내 남아 있거나 확인하지 못하면 던진다 — 다음 설치와 겹치지 않게', async () => {
+        const sleep = jest.fn().mockResolvedValue(undefined);
+        const stuck = jest.fn(async (_d: string, args: string[]) => (args[0] === 'ps' ? 'aa\n' : ''));
+        await expect(removeInstallContainers({ config, dockerExec: stuck, sleep })).rejects.toThrow(/aa/);
+        await expect(removeInstallContainers({ config, dockerExec: jest.fn().mockRejectedValue(new Error('no daemon')), sleep })).rejects.toThrow('no daemon');
     });
 });
 

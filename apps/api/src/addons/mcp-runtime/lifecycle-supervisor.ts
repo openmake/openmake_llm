@@ -25,7 +25,7 @@ import { classifyConnectError, connectFailure, serializeConnectError } from './c
 import { MCP_SANDBOX_EGRESS_REQUIRED_CODE, MCP_SANDBOX_REQUIRED_CODE } from './sandbox-docker';
 import { McpServerDisabledError } from './server-disabled.error';
 import { isMcpShutdownStarted, MCP_SHUTDOWN_STOP_NOTE } from './shutdown-state';
-import { InstallFinisher, MCP_INSTALL_FINISHED_NOTE, ranOutOfMemory } from './install-recovery';
+import { InstallFinisher, type InstallSteps } from './install-recovery';
 import { MCP_INSTALL_RECOVERY_CODES } from '../../config/mcp-install-recovery';
 import { MCP_RUNNER_CACHE_REPAIRED_NOTE, repairBrokenRunnerCache, type RunnerCacheRepairOutcome } from './runner-cache-repair';
 import { recordSecurityAudit } from '../../runtime-ports/audit-port';
@@ -69,9 +69,8 @@ interface SupervisorDeps {
     clientFactory: ClientFactory;
     /** 깨진 실행기 캐시 정리 — 미지정 시 runner-cache-repair(같은 런타임 이미지의 일회용 컨테이너) */
     repairRunnerCache?: (serverId: string, error: unknown) => Promise<RunnerCacheRepairOutcome>;
-    /** 메모리 상한에 걸려 죽었는지 · 끝나지 않은 설치 치우기 — 미지정 시 install-recovery */
-    ranOutOfMemory?: (serverId: string, since: number) => Promise<boolean>;
-    clearUnfinishedInstalls?: (serverId: string) => Promise<void>;
+    /** 설치하다 메모리 상한에 걸린 서버를 고치는 docker 단계 — 미지정 시 install-recovery */
+    installSteps?: Partial<InstallSteps>;
 }
 
 interface LifecycleSupervisor {
@@ -96,7 +95,7 @@ type ServerWithLifecycle = UserMcpServerRow & { lifecycle?: McpLifecycle };
 interface Spawn {
     userId: string;
     serverId: string;
-    run: { stopped: boolean; client: ExternalMCPClient | null };
+    run: { stopped: boolean; client: ExternalMCPClient | null; cancelWait?: () => void };
     done: Promise<ExternalMCPClient>;
 }
 
@@ -129,7 +128,6 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     }
 
     private readonly runnerCacheRepair: NonNullable<SupervisorDeps['repairRunnerCache']>;
-    private readonly ranOutOfMemory: NonNullable<SupervisorDeps['ranOutOfMemory']>;
     private readonly installs: InstallFinisher;
 
     constructor(deps: SupervisorDeps) {
@@ -137,8 +135,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         this.repo = deps.repo;
         this.clientFactory = deps.clientFactory;
         this.runnerCacheRepair = deps.repairRunnerCache ?? repairBrokenRunnerCache;
-        this.ranOutOfMemory = deps.ranOutOfMemory ?? ranOutOfMemory;
-        this.installs = new InstallFinisher(deps.clientFactory, deps.clearUnfinishedInstalls);
+        this.installs = new InstallFinisher(deps.clientFactory, deps.installSteps);
     }
 
     async onUserLogin(userId: string): Promise<void> {
@@ -303,6 +300,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     /** 진행 중인 시작을 멈추고 끝나기를 기다린다 — 설정이 바뀌거나 지워진 서버가 뒤늦게 옛 설정으로 붙지 않게 */
     private async stopSpawn(spawn: Spawn): Promise<void> {
         spawn.run.stopped = true;
+        spawn.run.cancelWait?.();
         await closeQuietly(spawn.run.client);
         await spawn.done.catch(() => undefined);
     }
@@ -469,9 +467,9 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
                     cacheRepaired = true;
                     const entry = await this.repairRunnerCache(userId, serverId, e);
                     note = entry === null ? null : `${MCP_RUNNER_CACHE_REPAIRED_NOTE}: npx=${entry}`;
-                } else if (!installTried && config.transport_type === 'stdio' && MCP_INSTALL_RECOVERY_CODES.has(classified.code) && await this.ranOutOfMemory(serverId, startedAt)) {
+                } else if (!installTried && config.transport_type === 'stdio' && MCP_INSTALL_RECOVERY_CODES.has(classified.code) && await this.installs.ranOutOfMemory(serverId, startedAt)) {
                     installTried = true;
-                    note = await this.installs.finish(config, run, () => run.stopped || this.isClosing()) ? MCP_INSTALL_FINISHED_NOTE : null;
+                    note = await this.installs.finish(config, run, () => run.stopped || this.isClosing());
                     if (run.stopped || this.isClosing()) throw stopped();
                 }
                 if (note !== null) {
