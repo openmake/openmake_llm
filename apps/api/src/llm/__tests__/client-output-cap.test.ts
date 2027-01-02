@@ -66,11 +66,11 @@ describe.each([['흘려 받는', true], ['한 번에 받는', false]])('%s 요�
     it('부른 쪽의 작은 값은 남은 자리까지만 줄고, 입력만으로 문맥이 찼으면 그대로 간다', async () => {
         context = 32_768;
         const room = (text: string): number => 32_768 - 1024 - estimateMessageTokens([{ role: 'user', content: text }]) - estimateTokens('[[],[]]');
-        let text = 'word '.repeat(10_000);
-        while (room(text) > 1_744) text += 'word ';
+        const text = 'word'.repeat(Math.floor((room('') - 1_744) / 1.05)); // 'word' 하나가 어림으로 1.05 토큰 — 한 번에 길이를 맞춘다
+        expect(room(text)).toBeGreaterThan(1_700);
+        expect(room(text)).toBeLessThan(1_800);
         await ask({ num_predict: 2_000 }, stream, text);
         expect(body.max_tokens).toBe(room(text));
-        expect(body.max_tokens).toBeGreaterThan(1_700);
         await ask({ num_predict: 2_000 }, stream, text + 'word '.repeat(5_000));
         expect(body.max_tokens).toBe(2_000);
     });
@@ -85,16 +85,20 @@ describe.each([['흘려 받는', true], ['한 번에 받는', false]])('%s 요�
     });
 });
 
+/** 끊을 때까지 계속 흘리는 상류 */
+const endless = (res: ServerResponse): void => {
+    let i = 0;
+    const timer = setInterval(() => { res.write(Array.from({ length: 10 }, () => sse({ content: `글 ${i++} ` })).join('')); }, 2);
+    res.on('close', () => clearInterval(timer));
+};
+const until = async (done: () => boolean): Promise<void> => { while (!done()) await new Promise((r) => setTimeout(r, 2)); };
+
 it('상한으로 끝낸 호출의 어림은 수치 행에만 적는다 — 한도 정산과 비용 원장에는 넣지 않는다', async () => {
     MODEL_CALL_LIMITS.MAX_OUTPUT_TOKENS = 30;
-    answer = (res) => {
-        let i = 0;
-        const timer = setInterval(() => { res.write(sse({ content: `글 ${i++} ` })); }, 2);
-        res.on('close', () => clearInterval(timer));
-    };
+    answer = endless;
     const out = await ask(undefined, true);
     expect(out.metrics?.estimated_output_tokens).toBeGreaterThan(10);
-    await new Promise((r) => setTimeout(r, 20));
+    await until(() => metric.mock.calls.length > 0 && settled.mock.calls.length > 0);
     expect(metric).toHaveBeenCalledTimes(1);
     expect(metric.mock.calls[0][0]).toMatchObject({ completionTokens: out.metrics?.estimated_output_tokens, finishReason: 'length' });
     expect(settled.mock.calls).toEqual([[0]]);
@@ -102,11 +106,6 @@ it('상한으로 끝낸 호출의 어림은 수치 행에만 적는다 — 한�
 });
 
 describe('받은 양의 기록은 어떻게 끝나도 한 번만 맺는다', () => {
-    const endless = (res: ServerResponse): void => {
-        let i = 0;
-        const timer = setInterval(() => { res.write(sse({ content: `글 ${i++} ` })); }, 2);
-        res.on('close', () => clearInterval(timer));
-    };
     const chat = (extra: Record<string, unknown> = {}) => new LLMClient({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, model: 'm', timeout: 10_000 })
         .chat([{ role: 'user', content: 'q' }], undefined, () => undefined, extra).then((r) => r.metrics?.finish_reason ?? (r.aborted ? 'aborted' : 'stop'), (e: { code?: string }) => e.code);
 
@@ -135,7 +134,7 @@ describe('받은 양의 기록은 어떻게 끝나도 한 번만 맺는다', () 
     it('사용자가 중지한 호출 — 받은 만큼의 어림이 수치 행에 남는다', async () => {
         answer = endless;
         const stop = new AbortController();
-        setTimeout(() => stop.abort(), 80);
+        void until(() => tallied.note.mock.calls.length > 20).then(() => stop.abort());
         expect(await chat({ signal: stop.signal })).toBe('aborted');
         expect(tallied.end.mock.calls).toEqual([['cut']]);
         expect(metric.mock.calls.map(([row]) => [(row as { finishReason: string }).finishReason, (row as { completionTokens: number }).completionTokens > 3])).toEqual([['aborted', true]]);
