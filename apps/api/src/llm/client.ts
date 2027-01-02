@@ -163,6 +163,8 @@ export class LLMClient {
             onChunk?: () => void;
             /** 첫 도구 호출 조각이 왔을 때 1회 호출 (streaming 한정). */
             onToolCallStart?: () => void;
+            /** 추론의 흔적(추론 필드, 본문 속 추론 태그)을 처음 봤을 때 1회 호출 (streaming 한정). */
+            onReasoning?: () => void;
             /** 요청 클래스(F06.2·F04.6) — 셰도우 계측·우선순위 부여 분류. 미지정은 unspecified */
             requestClass?: LlmRequestClass;
             /**
@@ -284,7 +286,7 @@ export class LLMClient {
                 const result = await (onToken
                     ? withStallWatch(stall, { model: poolDecision.model, signal: advancedOptions?.signal }, (signal, touch) => streamChat(
                         this.openai, request, (token, thinking) => { markFirstChunk(); onToken(token, thinking); }, extraBody, signal,
-                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, () => { touch(); advancedOptions?.onChunk?.(); }, advancedOptions?.onToolCallStart))
+                        undefined, () => { markFirstChunk(); advancedOptions?.onActivity?.(); }, () => { touch(); advancedOptions?.onChunk?.(); }, advancedOptions?.onToolCallStart, advancedOptions?.onReasoning))
                     : nonStreamChat(this.openai, request, extraBody, advancedOptions?.signal)).catch((err: unknown) => {
                     // 답을 받기 전에 끊은 호출도 답 도중에 끊긴 호출과 같게 적는다. 상류가 번호로 거절했거나 상류에 닿지 못한 것은 끊은 것이 아니다.
                     if ((advancedOptions?.signal?.aborted || (err instanceof ProviderError && err.code === 'UPSTREAM_TIMEOUT')) && typeof (err as { status?: unknown } | null)?.status !== 'number' && !(err instanceof APIConnectionError)) {

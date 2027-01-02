@@ -131,6 +131,8 @@ export interface ChatMessageRequest {
      * 없었고, 그래서 응답·대화기록의 model 이 항상 로컬 기본 모델로 기록됐다.
      */
     onServedModel?: (fullId: string) => void;
+    /** 추론을 켜고 부르거나 추론의 흔적이 보인 때 — 끊긴 답의 저장이 본문을 남길지 정한다(chat/interrupted-answer) */
+    onReasoning?: () => void;
     /** 사용자 서버 띄우기 — 내부 전용 턴이 아니라고 정해진 뒤 파이프라인이 부른다(services/chat-service/server-start). 주지 않으면 띄우지 않는다. */
     startUserServers?: () => Promise<void>;
     /** 슬래시 확장 **전** 원문 — 언어 감지용(확장문은 스킬 본문 언어가 질문 언어를 덮는다). 미전달 시 message 사용 */
