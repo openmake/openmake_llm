@@ -11,8 +11,8 @@
  * @module addons/mcp-runtime/tool-listing
  */
 import { MCP_TOOL_LISTING, type ToolLineTier } from '../../config/mcp-tool-listing';
-import { TOOL_ARG_SCAN_LIMITS } from '../../config/runtime-limits-tools';
 import { SHELL_ARG_RULE } from '../../runtime-ports/tool-arg-rules';
+import { scanForArg } from './schema-arg-scan';
 import { firstLine, oneLine } from './server-text';
 import { TOOL_LISTING_PROMPT as P } from './tool-listing-prompt';
 
@@ -81,21 +81,16 @@ export function matchTools(tools: readonly ListedTool[], query: string): ListedT
     return tools.map((t) => ({ t, s: score(t) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).map((x) => x.t);
 }
 
-/** 스키마에서 글을 받는 속성의 이름 — 안쪽 객체·배열까지. 검사와 같이 배열 원소는 부모 속성 이름으로 본다 */
-function textArgNames(schema: unknown, name = '', depth = 0): string[] {
-    if (!isRecord(schema) || depth > TOOL_ARG_SCAN_LIMITS.MAX_DEPTH) return [];
-    const own = name && /\b(string|any)\b/.test(typeName(schema)) ? [name] : [];
-    const props = isRecord(schema.properties) ? Object.entries(schema.properties) : [];
-    const shapes = [schema.items, schema.anyOf, schema.oneOf].flat();
-    return [...own, ...props.flatMap(([k, v]) => textArgNames(v, k, depth + 1)), ...shapes.flatMap((s) => textArgNames(s, name, depth + 1))];
-}
-
-/** PURE: 셸 규칙(tool-execution-guard)이 보는 인자를 가진 도구가 있으면 막는 글자를 미리 알리는 한 줄, 없으면 빈 글 */
-function shellArgNotice(tools: readonly ListedTool[], nameMax: number): string {
-    const rule = SHELL_ARG_RULE;
-    if (!rule) return '';
-    const names = new Set(tools.flatMap((t) => textArgNames(t.inputSchema)).filter((k) => rule.keyRe.test(k)).map((k) => oneLine(k, nameMax) ?? ''));
-    return names.size > 0 ? `${P.shellArgs([...names].slice(0, MCP_TOOL_LISTING.SHELL_ARG_NAMES_MAX), rule.listed)}\n` : '';
+/** PURE: 셸 규칙(tool-execution-guard)이 보는 인자를 가진 도구가 있으면 막는 글자를 미리 알리는 한 줄, 없으면 빈 글. 서버가 쓴 글은 넣지 않는다 */
+function shellArgNotice(tools: readonly ListedTool[]): string {
+    if (!SHELL_ARG_RULE) return '';
+    let found = false;
+    for (const t of tools) {
+        const has = scanForArg(t.inputSchema, SHELL_ARG_RULE.keyRe);
+        if (has === 'yes') return `${P.shellArgs(SHELL_ARG_RULE.listed)}\n`;
+        found ||= has === 'maybe';
+    }
+    return found ? `${P.shellArgsMaybe(SHELL_ARG_RULE.listed)}\n` : '';
 }
 
 /** PURE: 줄 목록을 상한까지 싣고, 넘치면 못 실은 수를 끝줄로 알린다 */
@@ -115,7 +110,7 @@ export function formatToolListing(server: string, tools: readonly ListedTool[], 
     const shown = matched.length > 0 ? matched : tools;
     const note = !q ? '' : `${matched.length > 0 ? P.matched(q, matched.length, tools.length) : P.noMatch(q)}\n`;
 
-    const notice = shellArgNotice(shown, limits.NAME_MAX_CHARS);
+    const notice = shellArgNotice(shown);
     const full = `${note}${notice}${P.full(server)}\n${JSON.stringify(shown, null, 2)}`;
     if (full.length <= limits.MAX_CHARS) return full;
 
@@ -133,7 +128,7 @@ export function formatToolListing(server: string, tools: readonly ListedTool[], 
 
 /** PURE: 한 도구의 전체 스키마·설명 — 넘치면 설명부터 줄인다(스키마를 먼저 실어 뒤가 잘려도 인자는 남는다) */
 export function formatToolDetail(server: string, t: ListedTool, limits: Limits = MCP_TOOL_LISTING): string {
-    const head = `${shellArgNotice([t], limits.NAME_MAX_CHARS)}${P.full(server)}\n`;
+    const head = `${shellArgNotice([t])}${P.full(server)}\n`;
     const render = (description: string): string => head + JSON.stringify({ tool: t.tool, inputSchema: t.inputSchema, description }, null, 2);
     const description = aboutOf(t);
     const whole = render(description);
